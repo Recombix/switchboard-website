@@ -1,0 +1,484 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Switchboard: run a fleet of Claude Code agents on macOS</title>
+<meta name="description" content="Switchboard is a macOS app that orchestrates multiple Claude Code agents. Each runs on its own branch in an isolated git worktree, with live status, terminals, diffs and pull requests around every session.">
+<link rel="icon" type="image/png" href="assets/favicon-64.png">
+<meta property="og:title" content="Switchboard">
+<meta property="og:description" content="Run a fleet of Claude Code agents. Ship from one window.">
+<meta property="og:image" content="assets/icon-512.png">
+<style>
+  :root {
+    --bg: #0a0e24;
+    --bg-raised: #111736;
+    --bg-card: #131a3d;
+    --line: #232c58;
+    --ink: #e8ecff;
+    --ink-dim: #9aa3c7;
+    --cyan: #2be0e6;
+    --green: #7ee787;
+    --lime: #d8e94a;
+    --accent-grad: linear-gradient(100deg, var(--cyan) 10%, var(--green) 55%, var(--lime) 95%);
+    --radius: 14px;
+    --maxw: 1080px;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Inter, Roboto, sans-serif;
+    font-size: 17px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--cyan); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code, pre, .mono {
+    font-family: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  .wrap { max-width: var(--maxw); margin: 0 auto; padding: 0 24px; }
+
+  /* ---------- nav ---------- */
+  nav {
+    position: sticky; top: 0; z-index: 10;
+    background: rgba(10, 14, 36, 0.82);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--line);
+  }
+  .nav-inner {
+    display: flex; align-items: center; gap: 12px;
+    height: 60px;
+  }
+  .nav-brand { display: flex; align-items: center; gap: 10px; color: var(--ink); font-weight: 700; font-size: 18px; }
+  .nav-brand:hover { text-decoration: none; }
+  .nav-brand img { width: 30px; height: 30px; }
+  .nav-links { margin-left: auto; display: flex; align-items: center; gap: 26px; }
+  .nav-links a { color: var(--ink-dim); font-size: 15px; font-weight: 500; }
+  .nav-links a:hover { color: var(--ink); text-decoration: none; }
+  .nav-cta {
+    background: var(--accent-grad);
+    color: #08102a !important; font-weight: 700;
+    padding: 8px 18px; border-radius: 99px; font-size: 14.5px;
+  }
+  .nav-cta:hover { filter: brightness(1.1); text-decoration: none; }
+
+  /* ---------- hero ---------- */
+  header.hero {
+    position: relative; overflow: hidden;
+    padding: 88px 0 72px;
+    text-align: center;
+  }
+  .hero-glow {
+    position: absolute; inset: 0; pointer-events: none;
+    background:
+      radial-gradient(560px 340px at 30% -10%, rgba(43, 224, 230, 0.16), transparent 70%),
+      radial-gradient(560px 340px at 72% -6%, rgba(216, 233, 74, 0.10), transparent 70%);
+  }
+  .hero-icon { width: 108px; height: 108px; margin-bottom: 26px; filter: drop-shadow(0 12px 36px rgba(43, 224, 230, 0.35)); }
+  h1 {
+    font-size: clamp(2.2rem, 5.4vw, 3.6rem);
+    line-height: 1.12; letter-spacing: -0.02em; font-weight: 800;
+    max-width: 800px; margin: 0 auto 20px;
+  }
+  h1 .grad {
+    background: var(--accent-grad);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .hero-sub {
+    color: var(--ink-dim); font-size: clamp(1.05rem, 2vw, 1.25rem);
+    max-width: 680px; margin: 0 auto 36px;
+  }
+  .hero-ctas { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; align-items: center; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 9px;
+    padding: 13px 26px; border-radius: 10px; font-weight: 700; font-size: 16px;
+    transition: transform 0.12s ease, filter 0.12s ease;
+  }
+  .btn:hover { text-decoration: none; transform: translateY(-1px); }
+  .btn-primary { background: var(--accent-grad); color: #08102a; }
+  .btn-primary:hover { filter: brightness(1.08); }
+  .btn-ghost { border: 1px solid var(--line); color: var(--ink); background: var(--bg-raised); }
+  .btn-ghost:hover { border-color: var(--cyan); }
+  .hero-note { margin-top: 18px; color: var(--ink-dim); font-size: 14px; }
+  .hero-note code { color: var(--cyan); background: var(--bg-raised); padding: 2px 8px; border-radius: 6px; border: 1px solid var(--line); }
+
+  /* ---------- screenshot frames ---------- */
+  .shot {
+    background: var(--bg-card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    overflow: hidden;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
+  }
+  .shot-bar {
+    display: flex; align-items: center; gap: 7px;
+    padding: 11px 14px; border-bottom: 1px solid var(--line);
+    background: var(--bg-raised);
+  }
+  .shot-bar i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+  .shot-bar i:nth-child(1) { background: #ff5f57; }
+  .shot-bar i:nth-child(2) { background: #febc2e; }
+  .shot-bar i:nth-child(3) { background: #28c840; }
+  .shot-bar span { margin-left: 8px; color: var(--ink-dim); font-size: 12.5px; }
+  .shot-body {
+    aspect-ratio: 16 / 9.6;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+    color: var(--ink-dim);
+    background: radial-gradient(120% 90% at 50% 0%, rgba(35, 44, 88, 0.30), transparent 70%);
+  }
+  .shot-body img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .shot-body .ph-tag {
+    border: 1px dashed #3a4680; color: var(--ink-dim);
+    padding: 6px 14px; border-radius: 99px; font-size: 13px; letter-spacing: 0.04em;
+    text-transform: uppercase; font-weight: 600;
+  }
+  .shot-body .ph-desc { font-size: 14.5px; max-width: 420px; text-align: center; padding: 0 20px; }
+  .hero-shot { margin: 64px auto 0; max-width: 960px; position: relative; }
+
+  /* ---------- sections ---------- */
+  section { padding: 88px 0; }
+  section.alt { background: var(--bg-raised); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .kicker {
+    display: inline-block; font-size: 13px; font-weight: 700; letter-spacing: 0.12em;
+    text-transform: uppercase;
+    background: var(--accent-grad);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    margin-bottom: 14px;
+  }
+  h2 { font-size: clamp(1.7rem, 3.6vw, 2.4rem); letter-spacing: -0.015em; line-height: 1.18; margin-bottom: 14px; }
+  .section-sub { color: var(--ink-dim); max-width: 640px; font-size: 1.08rem; }
+  .section-head { margin-bottom: 56px; }
+  .section-head.center { text-align: center; }
+  .section-head.center .section-sub { margin: 0 auto; }
+
+  /* ---------- features ---------- */
+  .feature {
+    display: grid; grid-template-columns: 5fr 6fr; gap: 56px; align-items: center;
+    padding: 44px 0;
+  }
+  .feature + .feature { border-top: 1px solid var(--line); }
+  .feature:nth-child(even) .feature-copy { order: 2; }
+  .feature-num {
+    font-size: 13px; font-weight: 800; letter-spacing: 0.1em;
+    color: var(--cyan); margin-bottom: 10px;
+  }
+  .feature h3 { font-size: 1.45rem; letter-spacing: -0.01em; margin-bottom: 12px; }
+  .feature p { color: var(--ink-dim); font-size: 1.02rem; }
+  .feature p + p { margin-top: 10px; }
+  .feature .shot-body { aspect-ratio: 16 / 10; }
+  .feature code { background: var(--bg-card); border: 1px solid var(--line); padding: 1px 6px; border-radius: 5px; font-size: 0.88em; color: var(--green); }
+
+  /* ---------- install ---------- */
+  .install-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 8px; }
+  .install-card {
+    background: var(--bg-card); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 30px;
+  }
+  .install-card h3 { font-size: 1.2rem; margin-bottom: 8px; display: flex; align-items: center; gap: 10px; }
+  .install-card .tag {
+    font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em;
+    background: rgba(43, 224, 230, 0.12); color: var(--cyan);
+    border: 1px solid rgba(43, 224, 230, 0.3);
+    padding: 3px 9px; border-radius: 99px;
+  }
+  .install-card p { color: var(--ink-dim); font-size: 0.98rem; margin-bottom: 18px; }
+  .cmd {
+    display: flex; align-items: center; gap: 10px;
+    background: #0a0f2b; border: 1px solid var(--line); border-radius: 10px;
+    padding: 13px 16px;
+  }
+  .cmd pre { flex: 1; overflow-x: auto; font-size: 14.5px; color: var(--ink); }
+  .cmd pre .p { color: var(--ink-dim); user-select: none; }
+  .cmd button {
+    background: var(--bg-raised); color: var(--ink-dim);
+    border: 1px solid var(--line); border-radius: 7px;
+    padding: 6px 12px; font-size: 12.5px; font-weight: 600; cursor: pointer;
+    transition: color 0.12s ease, border-color 0.12s ease;
+    flex-shrink: 0;
+  }
+  .cmd button:hover { color: var(--cyan); border-color: var(--cyan); }
+  .cmd button.copied { color: var(--green); border-color: var(--green); }
+  .install-reqs {
+    margin-top: 28px; display: flex; gap: 26px; flex-wrap: wrap;
+    color: var(--ink-dim); font-size: 14.5px;
+  }
+  .install-reqs li { list-style: none; display: flex; align-items: center; gap: 8px; }
+  .install-reqs .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); display: inline-block; }
+
+  /* ---------- footer ---------- */
+  footer {
+    border-top: 1px solid var(--line);
+    padding: 40px 0; color: var(--ink-dim); font-size: 14.5px;
+  }
+  .footer-inner { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .footer-inner img { width: 22px; height: 22px; opacity: 0.9; }
+  .footer-links { margin-left: auto; display: flex; gap: 22px; }
+  .footer-links a { color: var(--ink-dim); }
+  .footer-links a:hover { color: var(--ink); }
+
+  @media (max-width: 820px) {
+    .feature { grid-template-columns: 1fr; gap: 26px; padding: 36px 0; }
+    .feature:nth-child(even) .feature-copy { order: 0; }
+    .install-grid { grid-template-columns: 1fr; }
+    .nav-links a:not(.nav-cta) { display: none; }
+    section { padding: 64px 0; }
+  }
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="wrap nav-inner">
+    <a class="nav-brand" href="#">
+      <img src="assets/icon-256.png" alt="Switchboard icon">
+      Switchboard
+    </a>
+    <div class="nav-links">
+      <a href="#features">Features</a>
+      <a href="#install">Install</a>
+      <a class="nav-cta" href="#install">Download</a>
+    </div>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="hero-glow"></div>
+  <div class="wrap">
+    <img class="hero-icon" src="assets/icon-512.png" alt="Switchboard app icon">
+    <h1>Run a fleet of Claude Code agents.<br><span class="grad">Ship from one window.</span></h1>
+    <p class="hero-sub">
+      Switchboard is a macOS app that orchestrates multiple Claude Code agents. Each runs on its
+      own branch in an isolated git worktree, with live status, terminals, diffs and pull requests
+      wrapped around every session.
+    </p>
+    <div class="hero-ctas">
+      <a class="btn btn-primary" href="#install">Get Switchboard for macOS</a>
+      <a class="btn btn-ghost" href="#features">See what it does</a>
+    </div>
+    <p class="hero-note">Free download · installs with <code>brew</code> · auto-updates itself</p>
+
+    <div class="hero-shot shot">
+      <div class="shot-bar"><i></i><i></i><i></i><span>Switchboard</span></div>
+      <div class="shot-body">
+        <!-- SCREENSHOT: main cockpit — sidebar of projects/agents, an active agent view with
+             Claude tab + terminal split, info panel on the right -->
+        <span class="ph-tag">Screenshot coming soon</span>
+        <span class="ph-desc">The cockpit: several agents across projects, one mid-task, live status in the sidebar.</span>
+      </div>
+    </div>
+  </div>
+</header>
+
+<section id="how">
+  <div class="wrap">
+    <div class="section-head center">
+      <span class="kicker">Why Switchboard</span>
+      <h2>One agent is a pair programmer.<br>Five agents need a switchboard.</h2>
+      <p class="section-sub">
+        Claude Code is brilliant at a task. But the moment you run more than one, you're juggling
+        terminal windows, branches and half-finished diffs. Switchboard gives every agent its own
+        isolated workspace and gives you one place to watch, steer and merge the lot.
+      </p>
+    </div>
+  </div>
+</section>
+
+<section id="features" class="alt">
+  <div class="wrap">
+    <div class="section-head">
+      <span class="kicker">Features</span>
+      <h2>Everything around the agent, so you can stay on the work.</h2>
+    </div>
+
+    <div class="feature">
+      <div class="feature-copy">
+        <div class="feature-num">01</div>
+        <h3>Parallel agents, isolated worktrees</h3>
+        <p>
+          Every task gets its own agent on its own branch in its own git worktree, spun up in
+          seconds from a freshly fetched base. Agents never trample each other's files,
+          and your main checkout stays untouched.
+        </p>
+        <p>
+          Close a finished agent and the worktree is tidied away; Switchboard warns you first if
+          there's unpushed work it would lose.
+        </p>
+      </div>
+      <div class="shot">
+        <div class="shot-bar"><i></i><i></i><i></i><span>New Task</span></div>
+        <div class="shot-body">
+          <!-- SCREENSHOT: New Task dialog + sidebar showing several agents under one project -->
+          <span class="ph-tag">Screenshot coming soon</span>
+          <span class="ph-desc">Starting a task: one dialog, and a fresh agent lands on its own branch.</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="feature">
+      <div class="feature-copy">
+        <div class="feature-num">02</div>
+        <h3>Live status for every agent</h3>
+        <p>
+          Working, idle, or waiting on you: each agent's state, current activity, files touched
+          and context usage stream into the sidebar and dashboard in real time, driven by Claude
+          Code's own hook events.
+        </p>
+        <p>
+          Native notifications tell you the moment an agent asks a question or finishes a long
+          run, so you can walk away and let the fleet work.
+        </p>
+      </div>
+      <div class="shot">
+        <div class="shot-bar"><i></i><i></i><i></i><span>All Agents</span></div>
+        <div class="shot-body">
+          <!-- SCREENSHOT: All Agents dashboard table + a macOS notification banner -->
+          <span class="ph-tag">Screenshot coming soon</span>
+          <span class="ph-desc">The dashboard: every agent's status, task and progress at a glance.</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="feature">
+      <div class="feature-copy">
+        <div class="feature-num">03</div>
+        <h3>Review without leaving the app</h3>
+        <p>
+          Every agent has a pinned Changes tab: a syntax-highlighted diff of everything since the
+          task began, committed or not, refreshing live as the agent edits. Unified or split,
+          whitespace toggles, expandable context.
+        </p>
+        <p>
+          Browse the worktree's files, read rendered markdown, and preview the agent's web work in
+          a sandboxed live preview, whether it's an HTML file or a running dev server.
+        </p>
+      </div>
+      <div class="shot">
+        <div class="shot-bar"><i></i><i></i><i></i><span>Changes</span></div>
+        <div class="shot-body">
+          <!-- SCREENSHOT: Changes tab, split diff view with highlighting -->
+          <span class="ph-tag">Screenshot coming soon</span>
+          <span class="ph-desc">The Changes tab: a live split diff of an agent's work in progress.</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="feature">
+      <div class="feature-copy">
+        <div class="feature-num">04</div>
+        <h3>Pull requests, issues and merges built in</h3>
+        <p>
+          Works with GitHub and GitLab through your own <code>gh</code> and <code>glab</code>
+          logins. Create, mark ready, auto-merge and merge PRs from inside the app, with checks,
+          reviews and conflicts tracked live against every agent's branch.
+        </p>
+        <p>
+          Start an agent straight from an open issue, or point one at a colleague's PR and get a
+          review back.
+        </p>
+      </div>
+      <div class="shot">
+        <div class="shot-bar"><i></i><i></i><i></i><span>Pull Requests</span></div>
+        <div class="shot-body">
+          <!-- SCREENSHOT: PR tab with checks/reviews status + merge/automerge buttons -->
+          <span class="ph-tag">Screenshot coming soon</span>
+          <span class="ph-desc">PR status, checks and one-click merge, right next to the agent that wrote it.</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="feature">
+      <div class="feature-copy">
+        <div class="feature-num">05</div>
+        <h3>Make any repo agent-ready</h3>
+        <p>
+          A small committed manifest, <code>.switchboard/config.json</code>, tells Switchboard
+          how to prepare each fresh worktree: setup commands, files to copy in (yes, even
+          <code>node_modules</code>), terminal tabs and docs to open, and per-repo defaults for
+          branching and PRs.
+        </p>
+        <p>
+          Agents land in a workspace that already builds. Ask any agent to
+          "set up my repo for Switchboard" and it writes the manifest for you.
+        </p>
+      </div>
+      <div class="shot">
+        <div class="shot-bar"><i></i><i></i><i></i><span>.switchboard/config.json</span></div>
+        <div class="shot-body">
+          <!-- SCREENSHOT: agent Settings tab editing the manifest, or the config file itself -->
+          <span class="ph-tag">Screenshot coming soon</span>
+          <span class="ph-desc">One manifest, committed once. Every future agent starts ready to build.</span>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</section>
+
+<section id="install">
+  <div class="wrap">
+    <div class="section-head center">
+      <span class="kicker">Install</span>
+      <h2>Up and running in under a minute.</h2>
+      <p class="section-sub">
+        Switchboard is a native macOS app. Install it with Homebrew or grab the DMG; either way
+        it keeps itself up to date automatically.
+      </p>
+    </div>
+
+    <div class="install-grid">
+      <div class="install-card">
+        <h3>Homebrew <span class="tag">Recommended</span></h3>
+        <p>One command, and updates flow through the app itself from then on.</p>
+        <div class="cmd">
+          <pre><span class="p">$ </span>brew install --cask recombix/tap/switchboard</pre>
+          <button data-copy="brew install --cask recombix/tap/switchboard">Copy</button>
+        </div>
+      </div>
+      <div class="install-card">
+        <h3>Direct download</h3>
+        <p>Signed and notarised DMG, straight from the latest release.</p>
+        <a class="btn btn-primary" href="https://github.com/Recombix/switchboard-releases/releases/latest" rel="noopener">
+          Download the DMG
+        </a>
+      </div>
+    </div>
+
+    <ul class="install-reqs">
+      <li><span class="dot"></span> macOS</li>
+      <li><span class="dot"></span> <a href="https://claude.com/claude-code" rel="noopener">Claude Code</a> installed and signed in</li>
+      <li><span class="dot"></span> Optional: <span class="mono">gh</span> / <span class="mono">glab</span> for pull-request features</li>
+    </ul>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap footer-inner">
+    <img src="assets/icon-256.png" alt="">
+    <span>Switchboard is built by Recombix. This page was built by a Switchboard agent, naturally.</span>
+    <div class="footer-links">
+      <a href="https://github.com/Recombix/switchboard-releases/releases/latest" rel="noopener">Releases</a>
+      <a href="#features">Features</a>
+      <a href="#install">Install</a>
+    </div>
+  </div>
+</footer>
+
+<script>
+  document.querySelectorAll('.cmd button').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(btn.dataset.copy);
+        btn.textContent = 'Copied';
+        btn.classList.add('copied');
+        setTimeout(() => { btn.textContent = 'Copy'; btn.classList.remove('copied'); }, 1600);
+      } catch { /* clipboard unavailable; nothing to do */ }
+    });
+  });
+</script>
+
+</body>
+</html>
