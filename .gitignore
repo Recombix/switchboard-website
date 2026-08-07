@@ -1,2 +1,7 @@
 .impeccable/
 .DS_Store
+node_modules/
+.env
+.envrc
+!.env.example
+.playwright-mcp/

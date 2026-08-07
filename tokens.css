@@ -1,0 +1,99 @@
+/* Hallmark · tokens · Switchboard
+ * genre: atmospheric · theme: Terminal (brand-anchored)
+ * axes: paper-band=dark (L 17%) · display-style=mono · accent-hue=phosphor-cyan (198°)
+ *
+ * Every colour and font in index.html references a token from this file.
+ * Raw hex, rgb() and inline oklch() are not allowed in the page CSS.
+ */
+
+:root {
+  /* ---- colour ---------------------------------------------------------
+   * Derived from the original brand hexes, converted to OKLCH so the
+   * neutrals can be tinted deliberately toward the 272° navy anchor.
+   * No neutral is zero-chroma. Contrast verified against WCAG 2.1:
+   * ink/paper 16.2 · ink-2/paper 8.9 · accent/paper 11.7 · accent-ink/accent 11.6
+   */
+  --color-paper:      oklch(17.4% 0.046 273.0);  /* page ground        #0a0e24 */
+  --color-paper-2:    oklch(21.9% 0.061 272.2);  /* raised band        #111736 */
+  --color-paper-3:    oklch(24.7% 0.070 272.2);  /* card / figure      #161d42 */
+  --color-paper-sunk: oklch(15.2% 0.043 273.0);  /* command well               */
+  --color-rule:       oklch(31.0% 0.079 272.3);  /* hairlines          #232c58 */
+  --color-ink:        oklch(94.6% 0.026 276.4);  /* primary text       #e8ecff */
+  --color-ink-2:      oklch(76.2% 0.053 274.1);  /* secondary text     #a7b0d4 */
+  --color-accent:        oklch(82.6% 0.134 198.5);  /* phosphor cyan   #2be0e6 */
+  --color-accent-hover:  oklch(88.0% 0.108 198.5);
+  --color-accent-active: oklch(74.0% 0.130 198.5);
+  --color-accent-ink:    oklch(17.6% 0.033 244.5);  /* text on accent fill     */
+  --color-accent-dim:    oklch(82.6% 0.134 198.5 / 0.20);
+  --color-ok:            oklch(84.2% 0.164 145.8);  /* copy-confirmed only     */
+  --color-focus:         oklch(82.6% 0.134 198.5);
+  --color-scrim:         oklch(17.4% 0.046 273.0 / 0.76);  /* nav pill backdrop */
+
+  /* ---- type ----------------------------------------------------------- */
+  --font-display: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-body:    "IBM Plex Sans", ui-sans-serif, -apple-system, BlinkMacSystemFont, sans-serif;
+
+  /* Five fixed steps, every gap ≥ 1.25, anchored on an 18px body. Five is the
+   * ceiling — further hierarchy comes from weight, colour and the two display
+   * clamps, never from another size. */
+  /* Every step above the body is fluid, so the ratios hold at BOTH ends rather
+   * than only on desktop: fixed large steps crossed over at 320px (the lede
+   * overtook the stage titles) and ran the footer statement to six lines.
+   *   320px:  14 · 18 · 18 · 24 · 30 · 38   ratios 1.29 1.33 1.25 1.27
+   *  1280px:  14 · 18 · 23 · 29 · 37 · 52   ratios 1.29 1.28 1.26 1.28 1.41
+   * At 320 the lede collapses onto the body size — one level fewer is the
+   * honest answer on a narrow screen, not a 1.05 gap pretending to be one. */
+  --text-xs: 0.875rem;    /* 14   captions, labels  */
+  --text-sm: 1.125rem;    /* 18   body, UI controls */
+  --text-md:      clamp(1.125rem, 0.95rem + 0.61vw, 1.4375rem);  /* 18 → 23  lede           */
+  --text-lg:      clamp(1.5rem,   1.20rem + 1.05vw, 1.8125rem);  /* 24 → 29  stage titles   */
+  --text-xl:      clamp(1.875rem, 1.50rem + 1.55vw, 2.3125rem);  /* 30 → 37  section titles */
+  --text-display: clamp(2.375rem, 1.20rem + 3.60vw, 3.25rem);    /* 38 → 52  hero           */
+
+  /* Mono renders optically larger than the sans at a matched size, so inline
+   * <code> steps down to keep x-heights aligned. One value for the whole page —
+   * this is an optical correction, not a hierarchy step. */
+  --code-optical: 0.9em;
+
+  --lh-display: 1.12;
+  --lh-body:    1.62;
+  --track-display: -0.03em;
+  --track-label:    0.12em;
+
+  /* ---- space — 4pt scale ---------------------------------------------- */
+  --space-3xs: 0.25rem;
+  --space-2xs: 0.5rem;
+  --space-xs:  0.75rem;
+  --space-sm:  1rem;
+  --space-md:  1.5rem;
+  --space-lg:  2rem;
+  --space-xl:  3rem;
+  --space-2xl: 4.5rem;
+  --space-3xl: 7rem;
+  --space-4xl: 9.5rem;
+
+  --page-gutter: var(--space-md);
+  --measure: 62ch;
+  --maxw: 68rem;
+
+  /* ---- line, radius, elevation ---------------------------------------- */
+  --rule-hair: 1px;
+  --radius-sm:   6px;
+  --radius-card: 12px;
+  --radius-pill: 999px;
+
+  /* ---- motion ---------------------------------------------------------- */
+  --ease-out:    cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-fast:  120ms;
+  --dur-short: 200ms;
+
+  /* ---- layering — named scale, no z-index: 9999 ------------------------- */
+  --z-base:   0;
+  --z-raised: 10;
+  --z-nav:    30;
+}
+
+@media (min-width: 48rem) {
+  :root { --page-gutter: var(--space-lg); }
+}

@@ -1,4 +1,10 @@
 {
+  "setup": "direnv allow && source .envrc && source \"$HOME/.nvm/nvm.sh\" && nvm use && npm install",
+  "copyFiles": [
+    ".env",
+    ".envrc",
+    "node_modules"
+  ],
   "terminalTabs": [
     {
       "title": "Scratch"
