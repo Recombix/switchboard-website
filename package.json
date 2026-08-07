@@ -1,0 +1,12 @@
+{
+  "name": "switchboard-website",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Marketing site for Switchboard",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@awesome.me/kit-788a8ece2c": "1.0.3",
+    "@fortawesome/fontawesome-svg-core": "7.2.0",
+    "@fortawesome/free-brands-svg-icons": "7.2.0"
+  }
+}
