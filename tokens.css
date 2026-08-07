@@ -1,0 +1,89 @@
+/* Hallmark · tokens · Switchboard
+ * genre: atmospheric · theme: Terminal (brand-anchored)
+ * axes: paper-band=dark (L 17%) · display-style=mono · accent-hue=phosphor-cyan (198°)
+ *
+ * Every colour and font in index.html references a token from this file.
+ * Raw hex, rgb() and inline oklch() are not allowed in the page CSS.
+ */
+
+:root {
+  /* ---- colour ---------------------------------------------------------
+   * Derived from the original brand hexes, converted to OKLCH so the
+   * neutrals can be tinted deliberately toward the 272° navy anchor.
+   * No neutral is zero-chroma. Contrast verified against WCAG 2.1:
+   * ink/paper 16.2 · ink-2/paper 8.9 · accent/paper 11.7 · accent-ink/accent 11.6
+   */
+  --color-paper:      oklch(17.4% 0.046 273.0);  /* page ground        #0a0e24 */
+  --color-paper-2:    oklch(21.9% 0.061 272.2);  /* raised band        #111736 */
+  --color-paper-3:    oklch(24.7% 0.070 272.2);  /* card / figure      #161d42 */
+  --color-paper-sunk: oklch(15.2% 0.043 273.0);  /* command well               */
+  --color-rule:       oklch(31.0% 0.079 272.3);  /* hairlines          #232c58 */
+  --color-ink:        oklch(94.6% 0.026 276.4);  /* primary text       #e8ecff */
+  --color-ink-2:      oklch(76.2% 0.053 274.1);  /* secondary text     #a7b0d4 */
+  --color-accent:        oklch(82.6% 0.134 198.5);  /* phosphor cyan   #2be0e6 */
+  --color-accent-hover:  oklch(88.0% 0.108 198.5);
+  --color-accent-active: oklch(74.0% 0.130 198.5);
+  --color-accent-ink:    oklch(17.6% 0.033 244.5);  /* text on accent fill     */
+  --color-accent-dim:    oklch(82.6% 0.134 198.5 / 0.20);
+  --color-ok:            oklch(84.2% 0.164 145.8);  /* copy-confirmed only     */
+  --color-focus:         oklch(82.6% 0.134 198.5);
+  --color-scrim:         oklch(17.4% 0.046 273.0 / 0.76);  /* nav pill backdrop */
+
+  /* ---- type ----------------------------------------------------------- */
+  --font-display: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-body:    "Geist", ui-sans-serif, -apple-system, BlinkMacSystemFont, sans-serif;
+
+  /* 1.25 major third, anchored on a 17px body */
+  --text-2xs:  0.75rem;
+  --text-xs:   0.8125rem;
+  --text-sm:   0.9375rem;
+  --text-base: 1.0625rem;
+  --text-md:   1.25rem;
+  --text-lg:   1.5rem;
+  --text-xl:   1.875rem;
+  --text-2xl:  2.25rem;
+  --text-display:   clamp(2.125rem, 1.2rem + 3.6vw, 3.25rem);
+  --text-display-s: clamp(1.75rem, 1.2rem + 2.2vw, 2.5rem);
+
+  --lh-display: 1.12;
+  --lh-body:    1.62;
+  --track-display: -0.03em;
+  --track-label:    0.12em;
+
+  /* ---- space — 4pt scale ---------------------------------------------- */
+  --space-3xs: 0.25rem;
+  --space-2xs: 0.5rem;
+  --space-xs:  0.75rem;
+  --space-sm:  1rem;
+  --space-md:  1.5rem;
+  --space-lg:  2rem;
+  --space-xl:  3rem;
+  --space-2xl: 4.5rem;
+  --space-3xl: 7rem;
+  --space-4xl: 9.5rem;
+
+  --page-gutter: var(--space-md);
+  --measure: 62ch;
+  --maxw: 68rem;
+
+  /* ---- line, radius, elevation ---------------------------------------- */
+  --rule-hair: 1px;
+  --radius-sm:   6px;
+  --radius-card: 12px;
+  --radius-pill: 999px;
+
+  /* ---- motion ---------------------------------------------------------- */
+  --ease-out:    cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-fast:  120ms;
+  --dur-short: 200ms;
+
+  /* ---- layering — named scale, no z-index: 9999 ------------------------- */
+  --z-base:   0;
+  --z-raised: 10;
+  --z-nav:    30;
+}
+
+@media (min-width: 48rem) {
+  :root { --page-gutter: var(--space-lg); }
+}
