@@ -31,19 +31,29 @@
 
   /* ---- type ----------------------------------------------------------- */
   --font-display: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-  --font-body:    "Geist", ui-sans-serif, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-body:    "IBM Plex Sans", ui-sans-serif, -apple-system, BlinkMacSystemFont, sans-serif;
 
-  /* 1.25 major third, anchored on a 17px body */
-  --text-2xs:  0.75rem;
-  --text-xs:   0.8125rem;
-  --text-sm:   0.9375rem;
-  --text-base: 1.0625rem;
-  --text-md:   1.25rem;
-  --text-lg:   1.5rem;
-  --text-xl:   1.875rem;
-  --text-2xl:  2.25rem;
-  --text-display:   clamp(2.125rem, 1.2rem + 3.6vw, 3.25rem);
-  --text-display-s: clamp(1.75rem, 1.2rem + 2.2vw, 2.5rem);
+  /* Five fixed steps, every gap ≥ 1.25, anchored on an 18px body. Five is the
+   * ceiling — further hierarchy comes from weight, colour and the two display
+   * clamps, never from another size. */
+  /* Every step above the body is fluid, so the ratios hold at BOTH ends rather
+   * than only on desktop: fixed large steps crossed over at 320px (the lede
+   * overtook the stage titles) and ran the footer statement to six lines.
+   *   320px:  14 · 18 · 18 · 24 · 30 · 38   ratios 1.29 1.33 1.25 1.27
+   *  1280px:  14 · 18 · 23 · 29 · 37 · 52   ratios 1.29 1.28 1.26 1.28 1.41
+   * At 320 the lede collapses onto the body size — one level fewer is the
+   * honest answer on a narrow screen, not a 1.05 gap pretending to be one. */
+  --text-xs: 0.875rem;    /* 14   captions, labels  */
+  --text-sm: 1.125rem;    /* 18   body, UI controls */
+  --text-md:      clamp(1.125rem, 0.95rem + 0.61vw, 1.4375rem);  /* 18 → 23  lede           */
+  --text-lg:      clamp(1.5rem,   1.20rem + 1.05vw, 1.8125rem);  /* 24 → 29  stage titles   */
+  --text-xl:      clamp(1.875rem, 1.50rem + 1.55vw, 2.3125rem);  /* 30 → 37  section titles */
+  --text-display: clamp(2.375rem, 1.20rem + 3.60vw, 3.25rem);    /* 38 → 52  hero           */
+
+  /* Mono renders optically larger than the sans at a matched size, so inline
+   * <code> steps down to keep x-heights aligned. One value for the whole page —
+   * this is an optical correction, not a hierarchy step. */
+  --code-optical: 0.9em;
 
   --lh-display: 1.12;
   --lh-body:    1.62;

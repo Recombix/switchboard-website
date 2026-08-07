@@ -21,12 +21,12 @@
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500&family=JetBrains+Mono:wght@400;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500&family=JetBrains+Mono:wght@400;700&display=swap">
 <link rel="stylesheet" href="tokens.css">
 <style>
 /* Hallmark · genre: atmospheric · macrostructure: Narrative Workflow · theme: Terminal (brand-anchored)
  * nav: N5 floating pill · footer: Ft5 statement · enrichment: E7 single radial bloom (one hue)
- * type: JetBrains Mono 700 display + Geist 400/500 body — 2 families
+ * type: JetBrains Mono 700 display + IBM Plex Sans 400/500 body — 2 families
  * pre-emit critique: P5 H4 E5 S5 R4 V5
  * contrast: pass (40–41) · slop: pass (42–45) · honest: pass (46) · chrome: pass (47)
  * tokens: pass (48) · responsive: pass (49) · icons: pass (30) · mobile: pass (34, 49, 50–57)
@@ -46,7 +46,7 @@ body {
   background: var(--color-paper);
   color: var(--color-ink);
   font-family: var(--font-body);
-  font-size: var(--text-base);
+  font-size: var(--text-sm);
   line-height: var(--lh-body);
   -webkit-font-smoothing: antialiased;
 }
@@ -79,7 +79,7 @@ a { color: var(--color-accent); text-decoration-thickness: 1px; text-underline-o
 
 .label {
   font-family: var(--font-display);
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   letter-spacing: var(--track-label);
   text-transform: uppercase;
   color: var(--color-ink-2);
@@ -135,7 +135,7 @@ a { color: var(--color-accent); text-decoration-thickness: 1px; text-underline-o
 .btn--line:hover { border-color: var(--color-accent); }
 .btn--line:active { background: var(--color-paper-2); }
 .btn:disabled, .btn[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }
-.btn--lg { padding: var(--space-sm) var(--space-lg); font-size: var(--text-base); }
+.btn--lg { padding: var(--space-sm) var(--space-lg); }
 
 /* ---------- hero — left-biased, not centred --------------------------- */
 /* Bottom padding is heavier than top so the hero pulls into the next
@@ -169,7 +169,7 @@ a { color: var(--color-accent); text-decoration-thickness: 1px; text-underline-o
 .hero__lede { color: var(--color-ink-2); font-size: var(--text-md); max-width: 54ch; margin-block-end: var(--space-lg); }
 .hero__ctas { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); }
 .hero__note { margin-block-start: var(--space-md); color: var(--color-ink-2); font-size: var(--text-sm); }
-.hero__note code { font-family: var(--font-display); color: var(--color-accent); font-size: 0.92em; }
+.hero__note code { font-family: var(--font-display); color: var(--color-accent); font-size: var(--code-optical); }
 
 /* ---------- figures — real chrome only, never re-drawn ---------------- */
 .shot {
@@ -190,7 +190,7 @@ a { color: var(--color-accent); text-decoration-thickness: 1px; text-underline-o
   padding: var(--space-xs) var(--space-sm);
   border-block-start: var(--rule-hair) solid var(--color-rule);
   background: var(--color-paper-2);
-  color: var(--color-ink-2); font-size: var(--text-sm);
+  color: var(--color-ink-2); font-size: var(--text-xs);
 }
 .hero__shot { margin-block-start: var(--space-2xl); position: relative; z-index: var(--z-raised); }
 .hero__shot .shot__body { aspect-ratio: 16 / 9.4; }
@@ -199,7 +199,7 @@ a { color: var(--color-accent); text-decoration-thickness: 1px; text-underline-o
 .thesis { padding-block: var(--space-2xl) var(--space-3xl); }
 .thesis__line {
   font-family: var(--font-display); font-weight: 700;
-  font-size: var(--text-display-s); line-height: 1.2; letter-spacing: var(--track-display);
+  font-size: var(--text-xl); line-height: 1.2; letter-spacing: var(--track-display);
   overflow-wrap: anywhere; min-width: 0;
   max-width: 24ch; margin-block-end: var(--space-md);
 }
@@ -248,7 +248,7 @@ a { color: var(--color-accent); text-decoration-thickness: 1px; text-underline-o
 .stage__copy p { color: var(--color-ink-2); max-width: var(--measure); }
 .stage__copy p + p { margin-block-start: var(--space-sm); }
 .stage__copy code {
-  font-family: var(--font-display); font-size: 0.88em;
+  font-family: var(--font-display); font-size: var(--code-optical);
   color: var(--color-ink); background: var(--color-paper-3);
   border: var(--rule-hair) solid var(--color-rule);
   padding: 0.1em 0.4em; border-radius: var(--radius-sm);
@@ -298,7 +298,7 @@ a { color: var(--color-accent); text-decoration-thickness: 1px; text-underline-o
 .reqs { list-style: none; margin-block-start: var(--space-xl); display: grid; gap: var(--space-xs); }
 .reqs li { display: flex; align-items: center; gap: var(--space-xs); color: var(--color-ink-2); font-size: var(--text-sm); }
 .reqs .icon { color: var(--color-accent); font-size: 1.05em; }
-.reqs code { font-family: var(--font-display); color: var(--color-ink); font-size: 0.9em; }
+.reqs code { font-family: var(--font-display); color: var(--color-ink); font-size: var(--code-optical); }
 
 /* ---------- Ft5 · statement footer ------------------------------------ */
 .foot {
@@ -309,7 +309,7 @@ a { color: var(--color-accent); text-decoration-thickness: 1px; text-underline-o
 }
 .foot__line {
   font-family: var(--font-display); font-weight: 700;
-  font-size: var(--text-display-s); line-height: 1.16; letter-spacing: var(--track-display);
+  font-size: var(--text-xl); line-height: 1.16; letter-spacing: var(--track-display);
   overflow-wrap: anywhere; min-width: 0;
   max-width: 22ch;
 }
