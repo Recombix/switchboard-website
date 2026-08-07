@@ -254,6 +254,37 @@ a { color: var(--color-accent); text-decoration-thickness: 1px; text-underline-o
   padding: 0.1em 0.4em; border-radius: var(--radius-sm);
 }
 
+/* ---------- F3 · tabular spec sheet ------------------------------------
+ * Deliberately not another timeline: rows of name + description on hairline
+ * rules, so the things that don't warrant a stage still get said. */
+.spec { padding-block: var(--space-2xl) var(--space-3xl); }
+.spec__head { max-width: var(--measure); margin-block-end: var(--space-xl); }
+.spec__title {
+  font-family: var(--font-display); font-weight: 700;
+  font-size: var(--text-xl); line-height: 1.2; letter-spacing: var(--track-display);
+  overflow-wrap: anywhere; min-width: 0;
+  margin-block-end: var(--space-2xs);
+}
+.spec__sub { color: var(--color-ink-2); }
+.spec__list { border-block-start: var(--rule-hair) solid var(--color-rule); }
+.spec__row {
+  display: grid; gap: var(--space-3xs) var(--space-xl);
+  padding-block: var(--space-md);
+  border-block-end: var(--rule-hair) solid var(--color-rule);
+}
+.spec__row dt { font-weight: 500; color: var(--color-ink); }
+.spec__row dd { color: var(--color-ink-2); max-width: var(--measure); }
+@media (min-width: 52rem) {
+  .spec__row { grid-template-columns: minmax(0, 14rem) minmax(0, 1fr); align-items: baseline; }
+}
+kbd {
+  font-family: var(--font-display); font-size: var(--code-optical);
+  color: var(--color-ink); background: var(--color-paper-3);
+  border: var(--rule-hair) solid var(--color-rule);
+  padding: 0.1em 0.4em; border-radius: var(--radius-sm);
+  white-space: nowrap;
+}
+
 /* ---------- install ---------------------------------------------------- */
 .install { padding-block: var(--space-3xl); }
 .install__head { max-width: var(--measure); margin-block-end: var(--space-xl); }
@@ -450,12 +481,16 @@ a { color: var(--color-accent); text-decoration-thickness: 1px; text-underline-o
           <h3 class="stage__title"><span class="stage__n">02</span>Start a task, get a worktree</h3>
           <p>
             Every task gets its own agent, on its own branch, in its own git worktree, spun up in
-            seconds from a freshly fetched base. Agents never trample each other’s files, and your
-            main checkout stays untouched.
+            seconds from a freshly fetched base. Start it from a blank prompt, or straight from an
+            open issue — the issue viewer can create a pull request, propose an approach, or just
+            ask a question about it first.
           </p>
           <p>
-            Close a finished agent and the worktree is tidied away — Switchboard warns you first if
-            there is unpushed work it would lose.
+            Isolation means no agent can trample another’s files, and your main checkout stays
+            untouched. Agents can also ask Switchboard which siblings are running and which of
+            their files overlap, so a wide refactor starts by checking who else is in there. Close
+            a finished agent and its worktree is tidied away, after a warning if there is unpushed
+            work it would lose.
           </p>
         </div>
         <figure class="shot">
@@ -471,24 +506,27 @@ a { color: var(--color-accent); text-decoration-thickness: 1px; text-underline-o
       <li class="stage">
         <span class="stage__node"><svg class="icon" aria-hidden="true"><use href="#i-gauge-high"></use></svg></span>
         <div class="stage__copy">
-          <h3 class="stage__title"><span class="stage__n">03</span>Watch the fleet</h3>
+          <h3 class="stage__title"><span class="stage__n">03</span>Watch the fleet, and what it costs</h3>
           <p>
             Working, idle, or waiting on you: each agent’s state, current activity, files touched and
-            context usage stream into the sidebar and dashboard in real time, driven by Claude Code’s
-            own hook events.
+            context usage stream into the sidebar and dashboards in real time, driven by Claude Code’s
+            own hook events. An agent can also send you its own message when it finds something worth
+            coming back for — rate limited, and silenced by your settings like every other alert.
           </p>
           <p>
-            Native notifications tell you the moment an agent asks a question or finishes a long run,
-            so you can walk away and let the fleet work.
+            The status bar carries what the fleet costs: session spend per project, per day and all
+            time, sitting next to your Claude five-hour and seven-day limits, read from Claude’s own
+            status line. A ninety-day heatmap shows when the agents were busiest, with each day’s
+            spend in the tooltip.
           </p>
         </div>
         <figure class="shot">
           <div class="shot__body">
             <!-- SCREENSHOT: All Agents dashboard table + a macOS notification banner -->
             <span class="label">Screenshot coming soon</span>
-            <span class="shot__ph">Every agent’s status, task and progress at a glance.</span>
+            <span class="shot__ph">Status, context and spend for every agent, with the heatmap above.</span>
           </div>
-          <figcaption>The dashboard.</figcaption>
+          <figcaption>The All Agents dashboard.</figcaption>
         </figure>
       </li>
 
@@ -523,11 +561,13 @@ a { color: var(--color-accent); text-decoration-thickness: 1px; text-underline-o
           <p>
             Works with GitHub and GitLab through your own <code>gh</code> and <code>glab</code>
             logins. Create, mark ready, auto-merge and merge pull requests from inside the app, with
-            checks, reviews and conflicts tracked live against every agent’s branch.
+            checks, reviews and conflicts tracked live against every agent’s branch — and unresolved
+            review threads rendered inline, so you never open the forge just to read what someone
+            said.
           </p>
           <p>
-            Start an agent straight from an open issue, or point one at a colleague’s pull request
-            and get a review back.
+            It runs the other way too. Each project’s dashboard lists the remote’s open pull
+            requests, and Review with Agent opens a fresh task pointed at a colleague’s branch.
           </p>
         </div>
         <figure class="shot">
@@ -542,6 +582,66 @@ a { color: var(--color-accent); text-decoration-thickness: 1px; text-underline-o
 
     </ol>
   </div>
+</section>
+
+<section class="spec wrap" id="more">
+  <div class="spec__head">
+    <h2 class="spec__title">The rest of the window.</h2>
+    <p class="spec__sub">Everything that doesn’t need a stage of its own.</p>
+  </div>
+
+  <dl class="spec__list">
+    <div class="spec__row">
+      <dt>Command palette</dt>
+      <dd>
+        Tasks, projects, pull-request actions, terminals, windows and themes behind
+        <kbd>⌘K</kbd>, narrowed by category filters. Each command shows only when it can
+        actually run.
+      </dd>
+    </div>
+    <div class="spec__row">
+      <dt>Terminals that stay put</dt>
+      <dd>
+        A window-wide panel slides up under <kbd>⌘J</kbd> holding shells that survive switching
+        views, alongside the tabs and splits inside each agent.
+      </dd>
+    </div>
+    <div class="spec__row">
+      <dt>Two dashboards</dt>
+      <dd>
+        All Agents as a table or a grid of cards. Every project gets its own, with the remote’s
+        open issues and pull requests listed beside its running tasks.
+      </dd>
+    </div>
+    <div class="spec__row">
+      <dt>Nothing to reopen</dt>
+      <dd>
+        Markdown viewers, web previews and terminals come back after a restart with their names
+        and working directories intact.
+      </dd>
+    </div>
+    <div class="spec__row">
+      <dt>GitHub and GitLab</dt>
+      <dd>
+        Issues, pull requests, merge requests, review threads and merges — all through your own
+        <code>gh</code> and <code>glab</code> logins. Nothing is proxied through us.
+      </dd>
+    </div>
+    <div class="spec__row">
+      <dt>Per-project defaults</dt>
+      <dd>
+        Branch prefix, draft pull requests, automerge and the thinking effort agents start with,
+        each set once in the manifest and overridable per repo.
+      </dd>
+    </div>
+    <div class="spec__row">
+      <dt>Fits your desk</dt>
+      <dd>
+        Light, dark or automatic appearance, several windows at once, and a new repo cloned
+        straight from the File menu with <kbd>⇧⌘C</kbd>.
+      </dd>
+    </div>
+  </dl>
 </section>
 
 <section class="install wrap" id="install">
@@ -592,6 +692,7 @@ a { color: var(--color-accent); text-decoration-thickness: 1px; text-underline-o
     <span>Built by Recombix</span>
     <div class="foot__links">
       <a href="#how-it-works">How it works</a>
+      <a href="#more">Everything else</a>
       <a href="#install">Install</a>
       <a href="https://github.com/Recombix/switchboard-releases/releases/latest" rel="noopener">
         <svg class="icon" aria-hidden="true"><use href="#i-github"></use></svg>

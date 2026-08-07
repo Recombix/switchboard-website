@@ -7,6 +7,7 @@
     "theme_axes": "dark / mono / phosphor-cyan",
     "nav": "N5 floating pill",
     "footer": "Ft5 statement",
+    "features": "F3 tabular spec sheet",
     "enrichment": "E7 single radial bloom (one hue)",
     "brief": "Switchboard · macOS cockpit for running a fleet of Claude Code agents"
   }
