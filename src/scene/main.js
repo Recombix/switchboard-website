@@ -2,6 +2,7 @@
 import {MathUtils, Vector3} from 'three'
 import {loadModels} from './assets.js'
 import {createBoard} from './board.js'
+import {createInput} from './input.js'
 import {createMaterials, seeded} from './materials.js'
 import {createRobot} from './robot.js'
 import {createStage} from './stage.js'
@@ -64,9 +65,9 @@ export async function startLive(canvas, ui, {signal, onSlow, frozen = false} = {
   let seated = false
   const rig = createRig(stage.camera)
   const onSeat = () => { seated = !seated; rig.near(seated); ui.seat.textContent = seated ? 'Step back' : 'Sit at the board'; document.body.classList.toggle('near', seated) }
-  let onResize = () => {}
+  let onResize = () => {}, input = null
   function dispose() {
-    stage.dispose(); removeEventListener('resize', onResize); ui.seat.removeEventListener('click', onSeat)
+    stage.dispose(); input?.dispose(); removeEventListener('resize', onResize); ui.seat.removeEventListener('click', onSeat)
     if (seated) onSeat()
     for (const card of ui.cards) card.hidden = true
     delete window.__exchange
@@ -75,6 +76,7 @@ export async function startLive(canvas, ui, {signal, onSlow, frozen = false} = {
     const view = createView({stage, parts, layout, board, robot, materials, cards: ui.cards})
     const tick = (dt, clock) => { robot.step(dt); rig.update(dt); view.update(dt, clock) }
     stage.each(tick)
+    if (!frozen) input = createInput({canvas, stage, board, robot, rig})
     onResize = () => { view.resize(); if (!stage.running) { tick(0, stage.clock); stage.render() } }   // the stage has set the new size already
     addEventListener('resize', onResize); ui.seat.addEventListener('click', onSeat)
     stage.size(); view.resize()
