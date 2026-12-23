@@ -21,7 +21,9 @@ body { font-family: Overpass, "Avenir Next", "Helvetica Neue", sans-serif; color
 /* the first screen: a still, and the live scene over it when the browser can run it */
 #first { position: relative; height: 100vh; height: 100svh; overflow: hidden; }
 #still img, #scene { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-#scene { display: block; }
+/* the scene is drawn over the still, and shows when its first frame is ready */
+#scene { display: block; opacity: 0; transition: opacity .6s; }
+#scene.on { opacity: 1; }
 
 .bar { position: absolute; left: 3.4vw; right: 3.4vw; bottom: 2.4vw; display: flex; align-items: center; gap: 14px; pointer-events: none; }
 .bar p { margin: 0 auto 0 0; max-width: 21em; font-weight: 800; font-size: 18px; line-height: 1.3; background: var(--card); padding: 12px 16px 9px; border-radius: 3px; }

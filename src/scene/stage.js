@@ -2,11 +2,10 @@
 import * as T from 'three'
 import {EffectComposer} from 'three/examples/jsm/postprocessing/EffectComposer.js'
 import {RenderPass} from 'three/examples/jsm/postprocessing/RenderPass.js'
-import {UnrealBloomPass} from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
 import {OutputPass} from 'three/examples/jsm/postprocessing/OutputPass.js'
 import {SMAAPass} from 'three/examples/jsm/postprocessing/SMAAPass.js'
-import {N8AOPass} from 'n8ao'
 import {isSlow} from '../site/gate-rules.js'
+import {createBloom} from './bloom.js'
 
 const V = (x, y, z) => new T.Vector3(x, y, z)
 const WINDOW = 2, STEP_DOWN_FPS = 45, WARM_UP = 1.5          // seconds of frames that are judged; the rate that costs a quality step
@@ -45,22 +44,19 @@ export function createStage(canvas, {onSlow = () => {}} = {}) {
 
   const key = new T.DirectionalLight('#fff6e6', 3.1)
   key.position.set(-6.5, 10.5, 9.5); key.target.position.set(0, 1.8, 0)
-  key.castShadow = true; key.shadow.mapSize.set(4096, 4096); key.shadow.radius = 9; key.shadow.blurSamples = 16
+  key.castShadow = true; key.shadow.mapSize.set(2048, 2048); key.shadow.radius = 9; key.shadow.blurSamples = 16
   key.shadow.bias = -.0003; key.shadow.normalBias = .03
   Object.assign(key.shadow.camera, {left: -10, right: 10, top: 9, bottom: -8, near: 1, far: 42})
   const rim = new T.DirectionalLight('#ffe3b8', 1.5); rim.position.set(7, 8, -2.5); rim.target.position.set(0, 2.4, 1.6)
   const wash = new T.SpotLight('#fff6d8', 1.1, 0, .5, 1, 0); wash.position.set(-1, 9, 8); wash.target.position.set(-1.5, 5.6, -4.2)
   scene.add(key, key.target, rim, rim.target, wash, wash.target, new T.HemisphereLight('#fffaf0', '#e0a800', .22))
 
+  // The models carry baked shadows for the places where parts meet, so the picture needs no shading from its own depth.
+  // That shading was measured: it took half of each frame at a sharp screen's density and changed nothing that the eye sees.
   const composer = new EffectComposer(renderer)
-  const shade = new N8AOPass(scene, camera, 2, 2)             // soft contact shadows, from the picture's depth
-  Object.assign(shade.configuration, {aoRadius: .7, distanceFalloff: 1, intensity: 2.4, gammaCorrection: false, halfRes: true, color: new T.Color('#2a1200')})
-  shade.setQualityMode('Medium')
-  const plain = new RenderPass(scene, camera); plain.enabled = false
-  composer.addPass(shade); composer.addPass(plain)
-  composer.addPass(new UnrealBloomPass(new T.Vector2(2, 2), .3, .6, 2.2)); composer.addPass(new OutputPass()); composer.addPass(new SMAAPass())
+  composer.addPass(new RenderPass(scene, camera)); composer.addPass(createBloom()); composer.addPass(new OutputPass()); composer.addPass(new SMAAPass())
 
-  let quality = 0, running = false, handle = 0, last = 0, clock = 0, frames = 0, triangles = 0
+  let quality = 0, running = false, handle = 0, last = -1, clock = 0, frames = 0, triangles = 0, warm = 0
   const jobs = [], times = []
 
   function size() {
@@ -69,28 +65,28 @@ export function createStage(canvas, {onSlow = () => {}} = {}) {
     renderer.setSize(w, h, false); composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h)
     camera.aspect = w / h; camera.updateProjectionMatrix()
   }
-  /** 0: the screen's own sharpness, up to 2, and all effects. 1: one pixel for each point. 2: also no contact shadows from depth. */
-  function setQuality(n) { quality = Math.max(0, Math.min(2, n)); shade.enabled = quality < 2; plain.enabled = quality === 2; times.length = 0; size() }
+  /** 0: the screen's own sharpness, up to 2. 1: one pixel for each point. 2: also no live shadows; the baked ones remain. */
+  function setQuality(n) { quality = Math.max(0, Math.min(2, n)); key.castShadow = quality < 2; times.length = 0; size() }
 
   function render(dt = 0) { renderer.info.reset(); composer.render(dt); triangles = renderer.info.render.triangles }
 
   // a slow device loses one quality step at a time; one that is still slow at the last step is reported
   function judge(dt) {
-    if (clock < WARM_UP || dt > .5) return
+    if ((warm += dt) < WARM_UP || dt > .5) return               // the first frames make the programs, and say nothing about the device
     times.push(dt)
     let total = times.reduce((a, x) => a + x, 0)
     while (times.length > 1 && total - times[0] >= WINDOW) total -= times.shift()
     if (total < WINDOW) return
-    if (quality < 2) { if (times.length / total < STEP_DOWN_FPS) setQuality(quality + 1) }
+    if (quality < 2) { if (times.length / total < STEP_DOWN_FPS) setQuality(quality === 0 && devicePixelRatio <= 1 ? 2 : quality + 1) }   // step 1 changes nothing on a screen that is not sharp
     else if (isSlow(times)) { times.length = 0; onSlow() }
   }
   function frame(now) {
     handle = requestAnimationFrame(frame)
-    const raw = (now - last) / 1000, dt = Math.min(.04, raw); last = now; clock += dt; frames++
+    const raw = last < 0 ? 0 : Math.max(0, (now - last) / 1000), dt = Math.min(.04, raw); last = now; clock += dt; frames++   // a frame's time can be before the call that started the loop
     for (const job of jobs) job(dt, clock)
     render(dt); judge(raw)
   }
-  function start() { if (running || document.hidden) return; running = true; last = performance.now(); times.length = 0; handle = requestAnimationFrame(frame) }
+  function start() { if (running || document.hidden) return; running = true; last = -1; warm = 0; times.length = 0; handle = requestAnimationFrame(frame) }
   function stop() { running = false; cancelAnimationFrame(handle) }
   let paused = false
   const onHidden = () => { if (document.hidden) { paused = running; stop() } else if (paused) { paused = false; start() } }
