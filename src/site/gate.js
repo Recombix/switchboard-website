@@ -2,9 +2,10 @@
 import {canRunLive} from './gate-rules.js'
 
 const LIMIT = 10000                 // milliseconds that the live scene has to load; after that the still stays
+const FROZEN = new URLSearchParams(location.search).has('still')      // the stills script asks for the still's own frame, on any window
 const $ = id => document.getElementById(id)
 const canvas = $('scene'), play = $('play'), pause = $('pause'), seat = $('seat'), lines = $('lines')
-let live = null, starting = false, offerPlay = false
+let live = null, starting = false, offerPlay = false, lost = false
 
 function environment() {
   const mq = query => matchMedia(query).matches
@@ -19,7 +20,7 @@ function environment() {
   }
 }
 
-/** state: 'still', 'live', or 'paused' (the scene's last frame stays on the screen). */
+/** state: 'still', 'live', 'paused' (the scene's last frame stays on the screen), or 'frozen' (the still's frame, for the stills script). */
 function show(state) {
   canvas.classList.toggle('on', state !== 'still')
   pause.hidden = seat.hidden = lines.hidden = state !== 'live'
@@ -40,8 +41,8 @@ async function goLive() {
     const {startLive} = await import('../scene/main.js')
     stop.signal.throwIfAborted()
     const ui = {seat, cards: [...document.querySelectorAll('.card')], list: lines, said: $('said')}
-    live = await startLive(canvas, ui, {signal: stop.signal, onSlow: () => { offerPlay = false; toStill() }})
-    show('live')
+    live = await startLive(canvas, ui, {signal: stop.signal, frozen: FROZEN, onSlow: () => { offerPlay = false; toStill() }})
+    show(FROZEN ? 'frozen' : 'live')
   } catch (error) {
     console.warn(`The live scene did not start: ${error?.message ?? error}`)
     toStill()
@@ -53,8 +54,11 @@ function startGate() {
   offerPlay = later
   pause.addEventListener('click', () => { live?.pause(); show('paused') })
   play.addEventListener('click', () => { if (live) { live.resume(); show('live') } else goLive() })
+  // the browser can take the 3D context away, and give it back later
+  canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); if (live) { lost = true; toStill() } })
+  canvas.addEventListener('webglcontextrestored', () => { if (lost) { lost = false; goLive() } })
   show('still')
-  if (now) goLive()
+  if (now || FROZEN) goLive()
 }
 
 startGate()

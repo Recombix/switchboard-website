@@ -85,7 +85,17 @@ export async function startLive(canvas, ui, {signal, onSlow, frozen = false} = {
     signal?.throwIfAborted()
     stage.render()
     if (!frozen) stage.start()
-    window.__exchange = {board, robot, stage, view, rig, layout, get plugged() { return plugged }}   // for the tests and the stills script
+    // for the tests and the stills script
+    window.__exchange = {
+      board, robot, stage, view, rig, layout, get plugged() { return plugged },
+      /** The frame as a picture of a given size, as a data URL. The stills script draws at twice the size, so that this makes each pixel from four. */
+      snapshot(type, quality, width, height) {
+        tick(0, stage.clock); stage.render()
+        const out = document.createElement('canvas'), pen = out.getContext('2d')
+        out.width = width; out.height = height; pen.imageSmoothingQuality = 'high'; pen.drawImage(canvas, 0, 0, width, height)
+        return out.toDataURL(type, quality)
+      },
+    }
   } catch (error) { dispose(); throw error }
 
   return {pause: () => stage.stop(), resume: () => stage.start(), near: on => { if (Boolean(on) !== seated) onSeat() }, dispose}

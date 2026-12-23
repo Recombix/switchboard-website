@@ -12,9 +12,11 @@ export default defineConfig({
   use: {baseURL: 'http://localhost:4173', viewport: {width: 1440, height: 900}},
   webServer: {command: 'npm run build && npx vite preview --port 4173 --strictPort', url: 'http://localhost:4173', reuseExistingServer: false, timeout: 120000},
   projects: [
-    {name: 'chromium', testIgnore: /speed\.spec/, use: {...devices['Desktop Chrome'], viewport: {width: 1440, height: 900}, channel: 'chromium', launchOptions: {args: GPU}}},
+    {name: 'chromium', testIgnore: /(speed|no-3d)\.spec/, use: {...devices['Desktop Chrome'], viewport: {width: 1440, height: 900}, channel: 'chromium', launchOptions: {args: GPU}}},
     // The frame rate, with the browser's limit of one frame for each refresh of the screen taken away, so that the number
     // shows how much time is left over. The window is this project's MacBook Pro screen at its default setting.
     {name: 'speed', testMatch: /speed\.spec/, use: {...devices['Desktop Chrome'], viewport: {width: 1728, height: 1117}, deviceScaleFactor: 2, channel: 'chromium', launchOptions: {args: [...GPU, '--disable-gpu-vsync', '--disable-frame-rate-limit']}}},
+    // a browser with no 3D at all
+    {name: 'no-3d', testMatch: /no-3d\.spec/, use: {...devices['Desktop Chrome'], viewport: {width: 1440, height: 900}, channel: 'chromium', launchOptions: {args: ['--disable-3d-apis']}}},
   ],
 })

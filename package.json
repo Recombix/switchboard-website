@@ -10,7 +10,7 @@
     "test": "vitest run tests/unit",
     "test:browser": "playwright test tests/browser",
     "models": "sh scripts/models.sh",
-    "stills": "node scripts/stills.mjs",
+    "stills": "vite build && node scripts/stills.mjs",
     "check:models": "node scripts/check-models.mjs",
     "check:build": "node scripts/check-build.mjs",
     "icons": "node scripts/build-icons.mjs"

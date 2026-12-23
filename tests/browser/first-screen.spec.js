@@ -21,7 +21,7 @@ test('the live scene starts, with no error or warning in the console', async ({p
   expect(await page.evaluate(() => window.__exchange.plugged), 'the robot plugs cords in without the visitor').toBeGreaterThan(first.plugged)
   await expect(page.locator('#pause')).toBeVisible()
   await expect(page.locator('#seat')).toBeVisible()
-  expect(said.filter(line => !line.includes('/stills/'))).toEqual([])           // the stills come in a later commit
+  expect(said).toEqual([])
 })
 
 /** Where a line is in the window. */
@@ -83,7 +83,7 @@ test('a click on a free line of the AGENTS bay puts a cord in it, inside the tim
     times.push(Math.round(probe.plugged))
   }
   console.log('click to plug, in ms:', times.join(', '))
-  expect(said.filter(line => !line.includes('/stills/'))).toEqual([])
+  expect(said).toEqual([])
 })
 
 test('a line of a side bay does not take a click', async ({page}) => {
@@ -133,7 +133,7 @@ test('the keyboard reaches the lines, moves between them and plugs a cord in', a
   await expect(page.locator('#said')).toHaveText(`Line ${n} is in use`)
   await page.keyboard.press('Tab')
   expect(await focused(), 'the next Tab leaves the lines').toBe('pause')
-  expect(said.filter(line => !line.includes('/stills/'))).toEqual([])
+  expect(said).toEqual([])
 })
 
 test('the page says only the plugs that the visitor asked for', async ({page}) => {
