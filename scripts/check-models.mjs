@@ -20,7 +20,7 @@ if (layout.cords.length !== 14) fail(`layout.json: ${layout.cords.length} cords;
 
 // how many times the page draws each part
 const times = {BaySide: 2, Pillar: layout.pillars.length, SocketRing: 125, SocketSleeve: 125, LampBezel: 125, LampDome: 250, DeskKey: layout.keys.length,
-  Grommet: layout.cords.length, Plug: layout.cords.length, ShoulderCap: 2, UpperArm: 2, Elbow: 2, Forearm: 2, Rod: 2, Hand: 2}
+  Grommet: layout.cords.length, Plug: layout.cords.length, ShoulderCap: 2, UpperArm: 2, Elbow: 2, Forearm: 2, Rod: 2, Hand: 2, Finger: 4}
 
 let modelBytes = 0, textureBytes = 0, triangles = 0, drawn = 0
 for (const [file, names] of Object.entries(FILES)) {
