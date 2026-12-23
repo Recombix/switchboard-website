@@ -38,10 +38,11 @@ body { font-family: Overpass, "Avenir Next", "Helvetica Neue", sans-serif; color
 .card b, .card span { display: block; white-space: nowrap; }
 .card b { font-weight: 900; }
 
-/* one real button for each free line: out of sight until the keyboard reaches it */
-#lines { list-style: none; margin: 0; padding: 0; }
-#lines button { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-#lines button:focus-visible { position: fixed; left: 3.4vw; top: 2.4vw; width: auto; height: auto; overflow: visible; clip-path: none; font: 800 18px/1 Overpass, sans-serif; border: 0; border-radius: 4px; padding: 16px 20px 13px; background: var(--ink); color: #fff; outline: 3px solid var(--card); outline-offset: 3px; }
+/* one real button for each line of the AGENTS bay: out of sight until the keyboard reaches it; then a label over its socket and a ring round it */
+#lines button { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+#lines button:focus-visible { --r: 20px; width: auto; height: auto; overflow: visible; clip-path: none; transform: translate(calc(var(--x, 50vw) - 50%), calc(var(--y, 50vh) - var(--r) - 100% - 12px)); font: 800 16px/1 Overpass, sans-serif; border: 0; border-radius: 4px; padding: 11px 13px 8px; background: var(--ink); color: #fff; outline: 0; cursor: pointer; }
+#lines button[aria-disabled="true"]:focus-visible { background: #5d5546; }
+#lines button:focus-visible::after { content: ""; position: absolute; left: 50%; top: calc(100% + 12px); width: calc(var(--r) * 2); height: calc(var(--r) * 2); margin-left: calc(var(--r) * -1); border: 3px solid var(--ink); border-radius: 50%; box-shadow: 0 0 0 3px var(--card), inset 0 0 0 3px var(--card); pointer-events: none; }
 
 @media (max-width: 700px) {
   .bar { flex-wrap: wrap; }

@@ -74,9 +74,9 @@ export async function startLive(canvas, ui, {signal, onSlow, frozen = false} = {
   }
   try {
     const view = createView({stage, parts, layout, board, robot, materials, cards: ui.cards})
-    const tick = (dt, clock) => { robot.step(dt); rig.update(dt); view.update(dt, clock) }
+    const tick = (dt, clock) => { robot.step(dt); rig.update(dt); view.update(dt, clock); input?.update() }
     stage.each(tick)
-    if (!frozen) input = createInput({canvas, stage, board, robot, rig})
+    if (!frozen) input = createInput({canvas, stage, board, robot, rig, list: ui.list, said: ui.said})
     onResize = () => { view.resize(); if (!stage.running) { tick(0, stage.clock); stage.render() } }   // the stage has set the new size already
     addEventListener('resize', onResize); ui.seat.addEventListener('click', onSeat)
     stage.size(); view.resize()
