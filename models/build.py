@@ -5,7 +5,7 @@
 import bpy, sys, os, json, time, importlib
 from math import radians
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import lib, board
+import lib, board, robot
 
 ARGS = sys.argv[sys.argv.index('--') + 1:]
 OUT, FILES = ARGS[0], [a for a in ARGS[1:] if not a.startswith('--')] or ['board', 'room', 'robot']
@@ -57,11 +57,13 @@ for name in FILES:
     mod = importlib.import_module(name)
     parts = mod.build()
     occluders = mod.occluders() if hasattr(mod, 'occluders') else []
-    if getattr(mod, 'UNWRAP', True): unwrap(parts)
-    if '--no-bake' not in ARGS: bake(name, parts, occluders, mod.AO_DISTANCE)
+    flat = [p for p in parts if not p.get('own_uv')]                 # a part with its own texture coordinates keeps them
+    if flat: unwrap(flat)
+    lit = [p for p in parts if not p.get('no_bake')]
+    if lit and '--no-bake' not in ARGS: bake(name, lit, occluders, mod.AO_DISTANCE)
     for o in occluders: bpy.data.objects.remove(o)
     size = export(name, parts)
     for p in parts: print('PART', p.name, lib.tris(p))
     print('FILE', name, sum(lib.tris(p) for p in parts), 'triangles', size, 'bytes', round(time.time() - t, 1), 's')
-with open(os.path.join(OUT, 'layout.json'), 'w') as f: json.dump(board.layout(), f, separators=(',', ':'))
+with open(os.path.join(OUT, 'layout.json'), 'w') as f: json.dump({**board.layout(), 'rig': robot.rig()}, f, separators=(',', ':'))
 print('LAYOUT written')

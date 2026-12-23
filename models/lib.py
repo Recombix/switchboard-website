@@ -2,6 +2,7 @@
 # Blender axes: X right, Y front, Z up. The exporter turns them into the web's axes (Y up, -Z front).
 import bpy, bmesh
 from math import sin, cos, tan, atan2, asin, acos, radians, degrees, pi, copysign, hypot, sqrt
+from bisect import bisect
 from mathutils import Vector, Matrix
 
 
@@ -32,6 +33,30 @@ class Surface:
 
 
 def sp(w, e): return copysign(abs(w) ** e, w)
+
+
+class Turned:
+    """A surface turned round the web's y axis from an (r, y) outline, and stretched by sx and sz. Panels are cut from it.
+    a is the angle in degrees from the back (web +z) toward web +x. t runs from 0 to 1 along the outline."""
+    def __init__(self, prof, sx=1.0, sz=1.0, n=30):
+        pts = catmull([Vector((p[0], p[1], 0)) for p in prof], n); run = [0]
+        for a, b in zip(pts, pts[1:]): run.append(run[-1] + (b - a).length)
+        self.pts, self.run, self.sx, self.sz = pts, [r / run[-1] for r in run], sx, sz
+    def at(self, t):
+        t = max(0, min(1, t)); i = max(0, min(len(self.pts) - 2, bisect(self.run, t) - 1))
+        p = self.pts[i].lerp(self.pts[i + 1], (t - self.run[i]) / max(1e-9, self.run[i + 1] - self.run[i])); return p.x, p.y
+    def t_of(self, y):            # for an outline that only rises
+        i = max(0, min(len(self.pts) - 2, bisect([p.y for p in self.pts], y) - 1)); a, b = self.pts[i], self.pts[i + 1]
+        return self.run[i] + (self.run[i + 1] - self.run[i]) * (y - a.y) / max(1e-9, b.y - a.y)
+    def r_of(self, y): return self.at(self.t_of(y))[0]
+    def P(self, a, t, k=1.0):
+        r, y = self.at(t); a = radians(a); return W(self.sx * r * k * sin(a), y, self.sz * r * k * cos(a))
+    def N(self, a, t):
+        n = (self.P(a + .5, t) - self.P(a - .5, t)).cross(self.P(a, t + .002) - self.P(a, t - .002)).normalized(); c = self.P(a, t)
+        return n if n.dot(Vector((c.x, c.y, 0))) > 0 else -n
+    def frame_at(self, a, t, k=1.0):
+        n = self.N(a, t); u = (self.P(a + .5, t) - self.P(a - .5, t)).normalized(); b = n.cross(u).normalized(); u = b.cross(n)
+        m = Matrix((u, b, n)).transposed().to_4x4(); m.translation = self.P(a, t, k); return m
 
 # ---------- materials (the web page replaces these by name; values here are for previews) ----------
 def lin(h):
@@ -222,6 +247,24 @@ def torus(name, R, r, mat, M, segs=32, n=10):
 def waxis(at, axis=(0, 0, 1)):
     """A matrix that puts local +Z along a direction and the origin at a point, both in the web's axes."""
     return along(W(*axis), W(*at))
+
+def wsweep(name, path, section, mat, up=(0, 1, 0), caps=True, sharp=35):
+    """A section pushed along a path of points given in the web's axes."""
+    return sweep(name, [W(*p) for p in path], section, mat, up=tuple(W(*up)), caps=caps, sharp=sharp)
+
+def wrod(name, a, b, r, mat, segs=14, ends=True):
+    """A round bar between two points given in the web's axes."""
+    d = W(*b) - W(*a); prof = [(0, 0), (r, 0), (r, d.length), (0, d.length)] if ends else [(r, 0), (r, d.length)]
+    return lathe(name, prof, mat, segs=segs, M=along(d, W(*a)))
+
+def wball(name, r, mat, at, segs=24, squash=1.0):
+    n = max(6, segs // 2)
+    return wlathe(name, [(r * sin(pi * i / n), -r * squash * cos(pi * i / n)) for i in range(n + 1)], mat, at, axis=(0, 1, 0), segs=segs, sharp=0)
+
+def moved(objects, M):
+    """Moves meshes that were built at the origin."""
+    for o in objects: o.data.transform(M)
+    return objects
 
 def take():
     """The objects made since the last take."""

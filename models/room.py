@@ -6,7 +6,6 @@ import board
 
 FLOOR, WALL_Z, CURVE, HALF = -1.3, -4.2, 1.8, 34
 AO_DISTANCE = 2.6
-UNWRAP = False                         # the sweep makes its own texture coordinates
 # The baked shadow covers only the middle of the sheet: x from -12 to 12, from z = 7 on the floor to y = 9 on the wall.
 # Outside it the texture's edge repeats, and the edge is far enough from the board to hold no shadow.
 SHADOW_X, SHADOW_FROM, SHADOW_TO = 12, 1, -2
@@ -28,7 +27,8 @@ def build():
     for loop in me.loops:
         i, k = divmod(loop.vertex_index, n)
         uv.data[loop.index].uv = ((xs[k] + SHADOW_X) / (2 * SHADOW_X), (run[i] - s0) / (s1 - s0))
-    return [part('Sweep', take())]
+    p = part('Sweep', take()); p['own_uv'] = True
+    return [p]
 
 def occluders():
     """The cabinets, where the page puts them, so that they shade the paper in the baked texture."""

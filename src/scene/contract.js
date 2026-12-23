@@ -1,6 +1,6 @@
 // The names and limits that the Blender scripts, the model check and the scene all agree on.
 export const FILES = {
-  robot: ['Head', 'Neck', 'Torso', 'Pelvis', 'Legs', 'Stool', 'ShoulderCap', 'UpperArm', 'Elbow', 'Forearm', 'Rod', 'Hand'],
+  robot: ['Head', 'Neck', 'Torso', 'Pelvis', 'Legs', 'Stool', 'ShoulderCap', 'UpperArm', 'Elbow', 'Forearm', 'Rod', 'Hand', 'Finger', 'Label'],
   board: ['BayAgents', 'BaySide', 'Pillar', 'SocketRing', 'SocketSleeve', 'LampBezel', 'LampDome', 'Plug', 'DeskKey', 'Grommet'],
   room: ['Sweep'],
 }
