@@ -37,6 +37,21 @@ function onWall(camera, x, y) {
 }
 
 /**
+ * Where a card goes on the screen, for a line at x, y in pixels: beside the line, on the side of the arm that plugged
+ * it, and above it. A card that would leave the picture there goes to the other side of its line, so that it does not
+ * cover the line's own lamp: the side bays reach the borders of the picture.
+ * @returns {[number, number] | null} the card's left and top, or null for a line that is not in the picture
+ */
+export function cardAt({x, y, side, width, screen: [w, h]}) {
+  if (x < 0 || x > w || y < 0 || y > h) return null
+  const GAP = 22, EDGE = 10
+  let left = side < 0 ? x - width - GAP : x + GAP
+  if (left < EDGE) left = x + GAP
+  else if (left + width > w - EDGE) left = x - width - GAP
+  return [Math.min(w - width - EDGE, Math.max(EDGE, left)), Math.max(EDGE, y - 70)]
+}
+
+/**
  * The painted headline: its centre on the wall, its size, and its lines.
  * `ratio` is height / width of the lettering, which the view measures from the font.
  */

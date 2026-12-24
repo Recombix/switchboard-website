@@ -3,7 +3,7 @@ import * as T from 'three'
 import {swing} from './cords.js'
 import {createLamps} from './lamps.js'
 import {alike, drawn, seeded, withShadow} from './materials.js'
-import {headline as headlinePlace} from './stations.js'
+import {cardAt, headline as headlinePlace} from './stations.js'
 import {createScuffs, tarnish} from './wear.js'
 
 const V = (x, y, z) => new T.Vector3(x, y, z)
@@ -228,8 +228,9 @@ export function createView({stage, parts, layout, board, robot, materials, cards
       const age = clock - s.born
       if (age >= CARD_SECONDS) { shown[i] = null; card.style.opacity = 0; return }
       screen.copy(s.at).project(camera)
-      const x = (screen.x * .5 + .5) * w + (s.side < 0 ? -card.offsetWidth - 22 : 22), y = (-screen.y * .5 + .5) * h - 70
-      card.style.transform = `translate(${Math.min(w - card.offsetWidth - 10, Math.max(10, x))}px,${Math.max(10, y)}px)`
+      const at = cardAt({x: (screen.x * .5 + .5) * w, y: (-screen.y * .5 + .5) * h, side: s.side, width: card.offsetWidth, screen: [w, h]})
+      if (!at) { card.style.opacity = 0; return }          // the view moved in, and the line is not in the picture
+      card.style.transform = `translate(${at[0]}px,${at[1]}px)`
       card.style.opacity = age < CARD_SECONDS - .4 ? 1 : 0
     })
   }
