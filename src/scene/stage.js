@@ -7,6 +7,7 @@ import {SMAAPass} from 'three/examples/jsm/postprocessing/SMAAPass.js'
 import {createJudge} from '../site/gate-rules.js'
 import {createBloom} from './bloom.js'
 import {addLens} from './lens.js'
+import {SmoothScenePass, samplesOf} from './smooth.js'
 
 const V = (x, y, z) => new T.Vector3(x, y, z)
 
@@ -54,9 +55,14 @@ export function createStage(canvas, {onSlow = () => {}, grain = true} = {}) {
 
   // The models carry baked shadows for the places where parts meet, so the picture needs no shading from its own depth.
   // That shading was measured: it took half of each frame at a sharp screen's density and changed nothing that the eye sees.
-  const composer = new EffectComposer(renderer)
+  // Edges: where the graphics card can, the scene is drawn with four samples of each pixel (see smooth.js). Where it cannot,
+  // a filter smooths the finished picture. The filter cannot mend a part that is thinner than a pixel. The two together
+  // were measured: the filter then takes a sixth of the frame rate, and the picture looks the same as with the samples alone.
+  const samples = samplesOf(renderer), smooth = samples ? new SmoothScenePass(scene, camera, samples) : null
+  const composer = new EffectComposer(renderer, new T.WebGLRenderTarget(2, 2, {type: T.HalfFloatType, depthBuffer: !smooth}))
   const output = new OutputPass(), lens = addLens(output, {grain})
-  composer.addPass(new RenderPass(scene, camera)); composer.addPass(createBloom()); composer.addPass(output); composer.addPass(new SMAAPass())
+  composer.addPass(smooth ?? new RenderPass(scene, camera)); composer.addPass(createBloom()); composer.addPass(output)
+  if (!smooth) composer.addPass(new SMAAPass())
 
   let quality = 0, running = false, wanted = false, handle = 0, last = -1, clock = 0, frames = 0, triangles = 0, density = null
   const jobs = []
@@ -97,7 +103,7 @@ export function createStage(canvas, {onSlow = () => {}, grain = true} = {}) {
   document.addEventListener('visibilitychange', onHidden); addEventListener('resize', size); watchDensity()
   function dispose() {
     stop(); document.removeEventListener('visibilitychange', onHidden); removeEventListener('resize', size); density.removeEventListener('change', onDensity)
-    reflections.dispose(); composer.dispose(); renderer.dispose()
+    reflections.dispose(); smooth?.dispose(); composer.dispose(); renderer.dispose()
   }
   size()
   return {
@@ -107,6 +113,10 @@ export function createStage(canvas, {onSlow = () => {}, grain = true} = {}) {
     /** Runs the frame jobs for a number of seconds without drawing, in steps of 1/60 second: for a still that is the same on every run. */
     advance(seconds) { for (let t = 0; t < seconds; t += 1 / 60) { clock += 1 / 60; for (const job of jobs) job(1 / 60, clock) } },
     get quality() { return quality }, get running() { return running }, /** The page wants the loop to run; it runs when the tab is in view. */ get wanted() { return wanted }, get frames() { return frames }, get triangles() { return triangles }, get clock() { return clock },
+    /** The samples of each pixel that the scene is drawn with; 0 where the graphics card cannot, and a filter smooths the edges. */
+    samples,
+    /** The pass that draws the scene with those samples, or null. Its `target` is the multisampled picture. */
+    smooth,
     /** The settings of the lens, each as {value}: lensFalloff, and lensGrain, which is 0 in a still. */
     lens: output.uniforms,
   }

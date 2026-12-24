@@ -359,3 +359,68 @@ test('the live scene has the grain of a camera, and a still has none and is the 
   expect(stills[0].same, 'two pictures of one still are the same').toBe(true)
   expect(stills[1].first === stills[0].first, 'the still is the same on a second visit').toBe(true)
 })
+
+/**
+ * Runs in the page. How uneven the thin steel trim under the cornice of the PROJECTS bay is in the frozen frame.
+ * For each column of pixels it adds up the light in a strip that follows the trim, 3 pixels to each side of it. A line
+ * that keeps its share of every pixel that it crosses gives the same sum in every column. A line that is drawn in some
+ * pixels and lost in the others gives a sum that jumps. The answer is how far the sums are from a smooth curve.
+ * The trim is 3.862 high and 0.148 in front of the bay's own origin (models/board.py, 'cornicetrim').
+ */
+const UNEVEN = `async (x) => {
+  const canvas = x.stage.renderer.domElement, w = canvas.width, h = canvas.height
+  const img = new Image(); img.src = x.snapshot('image/png', 1, w, h); await img.decode()
+  const flat = document.createElement('canvas'); flat.width = w; flat.height = h
+  const pen = flat.getContext('2d', {willReadFrequently: true}); pen.drawImage(img, 0, 0)
+  const data = pen.getImageData(0, 0, w, h).data, light = (px, py) => { const i = (py * w + px) * 4; return data[i] * .299 + data[i + 1] * .587 + data[i + 2] * .114 }
+  const bay = x.layout.bays.find(b => b.name === 'PROJECTS'), c = Math.cos(bay.ry), s = Math.sin(bay.ry), at = x.stage.camera.position.clone()
+  const spot = along => { at.set(bay.p[0] + along * c + .148 * s, 3.862, bay.p[2] - along * s + .148 * c).project(x.stage.camera); return [(at.x * .5 + .5) * w, (-at.y * .5 + .5) * h] }
+  const half = bay.width / 2 - .3, [x0] = spot(-half), [x1] = spot(half), rowAt = px => spot(-half + (px - x0) / (x1 - x0) * 2 * half)[1]
+  const H = 3, sums = []
+  for (let px = Math.max(0, Math.ceil(x0)); px <= Math.min(w - 1, Math.floor(x1)); px++) {
+    const y = rowAt(px + .5); let sum = 0
+    for (let row = Math.floor(y - H); row <= Math.floor(y + H); row++) sum += Math.max(0, Math.min(row + 1, y + H) - Math.max(row, y - H)) * light(px, row)
+    sums.push(sum)
+  }
+  // the light changes slowly along the bay: take away the best curve of the second degree
+  const n = sums.length, m = [0, 0, 0, 0, 0], b = [0, 0, 0], t = i => i / (n - 1) * 2 - 1
+  sums.forEach((v, i) => { for (let k = 0; k < 5; k++) m[k] += t(i) ** k; for (let k = 0; k < 3; k++) b[k] += v * t(i) ** k })
+  const det = (a1, a2, a3, b1, b2, b3, c1, c2, c3) => a1 * (b2 * c3 - b3 * c2) - a2 * (b1 * c3 - b3 * c1) + a3 * (b1 * c2 - b2 * c1)
+  const all = det(m[0], m[1], m[2], m[1], m[2], m[3], m[2], m[3], m[4])
+  const k0 = det(b[0], m[1], m[2], b[1], m[2], m[3], b[2], m[3], m[4]) / all, k1 = det(m[0], b[0], m[2], m[1], b[1], m[3], m[2], b[2], m[4]) / all, k2 = det(m[0], m[1], b[0], m[1], m[2], b[1], m[2], m[3], b[2]) / all
+  let off = 0; sums.forEach((v, i) => { off += (v - k0 - k1 * t(i) - k2 * t(i) ** 2) ** 2 })
+  return {uneven: Math.sqrt(off / n), columns: n}
+}`
+
+test('a part thinner than a pixel is not broken into dashes: the scene is drawn with four samples of each pixel', async ({page}) => {
+  const said = await open(page, '/?still=1')
+  await live(page)
+  // the same frame with four samples of each pixel, and with one
+  const got = await page.evaluate(async uneven => {
+    const x = window.__exchange, measure = eval(`(${uneven})`), picture = x.stage.smooth.target
+    const four = await measure(x)
+    picture.samples = 0; picture.dispose()                              // the library makes the picture again, with the new count
+    const one = await measure(x)
+    picture.samples = x.stage.samples; picture.dispose()
+    const again = await measure(x)
+    return {samples: x.stage.samples, four, one, again}
+  }, UNEVEN)
+  console.log(`the trim under a cornice, over ${got.four.columns} columns: uneven by ${got.four.uneven.toFixed(1)} with four samples of each pixel, and by ${got.one.uneven.toFixed(1)} with one`)
+  expect(got.samples).toBe(4)
+  expect(got.four.columns).toBeGreaterThanOrEqual(300)
+  expect(got.four.uneven, 'the trim is much more even with four samples').toBeLessThan(got.one.uneven * .7)
+  expect(got.again.uneven).toBeCloseTo(got.four.uneven, 5)
+  expect(said).toEqual([])
+})
+
+test('a graphics card that cannot multisample the scene gets the filter on the finished picture, and the scene starts', async ({page}) => {
+  // the card offers no sample count for the scene's kind of picture
+  await page.addInitScript(() => { WebGL2RenderingContext.prototype.getInternalformatParameter = () => new Int32Array(0) })
+  const said = await open(page)
+  await live(page)
+  const got = await page.evaluate(() => { const x = window.__exchange; return {samples: x.stage.samples, smooth: x.stage.smooth, frames: x.stage.frames} })
+  expect(got.samples).toBe(0)
+  expect(got.smooth).toBe(null)
+  await page.waitForFunction(was => window.__exchange.stage.frames > was + 30, got.frames)
+  expect(said).toEqual([])
+})
