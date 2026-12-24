@@ -6,7 +6,7 @@ import {layout} from './fixture.js'
 const sideOf = (b, id) => b.lines.get(id).p[0] < 0 ? -1 : 1
 const make = () => {
   const l = layout(), b = createBoard(l)
-  for (const c of l.cords) b.plug(c.id, b.free('AGENTS').find(id => sideOf(b, id) === c.side))
+  for (const c of l.cords) b.plug(c.id, c.line ?? b.free('AGENTS').find(id => sideOf(b, id) === c.side))
   return {l, b, r: createRobot(b, l, {random: () => 0.5})}
 }
 const runTo = (r, arm, phase) => { for (let i = 0; i < 2000 && !(arm.job && arm.phase === phase); i++) r.step(1 / 120) }
@@ -86,7 +86,7 @@ it('runs for ten minutes with every cord seated or in a hand, and no line left r
   const {b, r} = make()
   for (let i = 0; i < 36000; i++) r.step(1 / 60)
   const pose = r.pose()
-  expect(pose.cords.size).toBe(6)
+  expect(pose.cords.size).toBe(14)
   for (const arm of pose.arms) expect(arm.gap).toBeLessThan(1e-3)
   const reserved = [...b.lines.values()].filter(l => l.reservedBy).length
   expect(reserved).toBe(r.arms.filter(a => a.job).length)
