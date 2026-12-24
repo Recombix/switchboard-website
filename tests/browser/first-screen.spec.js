@@ -247,3 +247,72 @@ test('the scene starts when the fonts do not arrive', async ({page}) => {
   await expect(page.locator('#pause')).toBeVisible()
   expect(await page.evaluate(() => document.fonts.check('900 100px Overpass')), 'the test took the font away').toBe(false)
 })
+
+test('a lamp heats when its line gets a cord, and cools more slowly when the cord leaves', async ({page}) => {
+  const said = await open(page)
+  await live(page)
+  // six seconds of the robot's own work, looked at in every frame
+  const seen = await page.evaluate(() => new Promise(done => {
+    const x = window.__exchange, lamps = x.view.lamps, seen = {heating: 0, cooling: 0, wrong: []}, t0 = performance.now(), changed = new Map()
+    x.board.on(event => changed.set(event.line, performance.now()))
+    const frame = () => {
+      const now = performance.now()
+      for (const line of x.board.lines.values()) {
+        const level = lamps.level(line.id), on = line.lamp !== 'off', since = now - (changed.get(line.id) ?? -1e9)
+        if (level > .05 && level < .95) { if (on) seen.heating++; else seen.cooling++ }
+        if (since > 1500 && level !== (on ? 1 : 0)) seen.wrong.push(`${line.id} is ${line.lamp} at ${level}`)   // long after a change, a lamp is full or dark
+      }
+      if (now - t0 < 6000) requestAnimationFrame(frame); else done(seen)
+    }
+    requestAnimationFrame(frame)
+  }))
+  expect(seen.heating, 'frames in which a lamp was on its way up').toBeGreaterThan(0)
+  expect(seen.cooling, 'frames in which a lamp was on its way down').toBeGreaterThan(seen.heating)        // it cools more slowly than it heats
+  expect(seen.wrong).toEqual([])
+  expect(said).toEqual([])
+})
+
+test('a lit lamp lights the paint of the panel round it', async ({page}) => {
+  await open(page, '/?still=1')
+  await live(page)
+  // The paint beside each lamp of the side bays, where no cord and no arm is in front of it: with the light of the
+  // lamps on the panel, and with that light taken away. The glow of the glass itself is in both pictures.
+  const got = await page.evaluate(async () => {
+    const x = window.__exchange, canvas = x.stage.renderer.domElement, w = canvas.width, h = canvas.height, light = x.stage.scene.getObjectByName('the light of the lamps on the panel')
+    const at = x.stage.camera.position.clone(), middle = list => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)]
+    async function paint() {
+      const img = new Image(); img.src = x.snapshot('image/png', 1, w, h); await img.decode()
+      const flat = document.createElement('canvas'); flat.width = w; flat.height = h
+      const pen = flat.getContext('2d', {willReadFrequently: true}); pen.drawImage(img, 0, 0)
+      const lit = [], dark = []
+      for (const line of x.board.lines.values()) {
+        if (line.bay === 'AGENTS') continue
+        const turn = 2 * Math.atan2(line.q[1], line.q[3]), beside = .11
+        at.set(line.p[0] + beside * Math.cos(turn), line.p[1] + x.layout.lamp.dy, line.p[2] - beside * Math.sin(turn)).project(x.stage.camera)
+        const [r, g, b] = pen.getImageData(Math.round((at.x * .5 + .5) * w), Math.round((-at.y * .5 + .5) * h), 1, 1).data
+        ;(line.lamp === 'off' ? dark : lit).push(r + g + b)
+      }
+      return {lit: middle(lit), dark: middle(dark), lamps: lit.length}
+    }
+    const on = await paint()
+    light.visible = false
+    const off = await paint()
+    light.visible = true
+    return {on, off, found: Boolean(light)}
+  })
+  console.log(`the paint beside a lamp, red + green + blue of 765: ${got.on.lit} by a lit lamp and ${got.off.lit} without the lamp's light on the panel; ${got.on.dark} by a dark lamp`)
+  expect(got.on.lamps).toBeGreaterThanOrEqual(5)
+  expect(got.on.lit - got.off.lit, 'the paint by a lit lamp is brighter for the lamp\'s light').toBeGreaterThanOrEqual(20)
+  expect(Math.abs(got.on.dark - got.off.dark), 'a dark lamp lights nothing').toBeLessThanOrEqual(2)
+})
+
+test('the live scene has the grain of a camera, and a still has none and is the same every time', async ({page}) => {
+  await open(page)
+  await live(page)
+  expect(await page.evaluate(() => window.__exchange.stage.grain)).toBeGreaterThan(0)
+  await open(page, '/?still=1')
+  await live(page)
+  const still = await page.evaluate(() => { const x = window.__exchange, shot = () => x.snapshot('image/png', 1, 720, 450); return {grain: x.stage.grain, same: shot() === shot()} })
+  expect(still.grain).toBe(0)
+  expect(still.same, 'two pictures of the still are the same').toBe(true)
+})

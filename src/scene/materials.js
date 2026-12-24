@@ -26,6 +26,36 @@ function noise(x, w, h, base, layers, random) {
 
 export function seeded(seed = 11) { return () => (seed = (seed * 16807) % 2147483647) / 2147483647 }
 
+/**
+ * Smooth noise that repeats: values from 0 to 1 on a grid of cells by cells, with a smooth curve between them.
+ * @returns {(x: number, y: number) => number} x and y in cells
+ */
+export function smoothNoise(cells, random) {
+  const grid = Float32Array.from({length: cells * cells}, random), at = (i, j) => grid[((j % cells + cells) % cells) * cells + (i % cells + cells) % cells]
+  const fade = t => t * t * t * (t * (t * 6 - 15) + 10)
+  return (x, y) => {
+    const i = Math.floor(x), j = Math.floor(y), u = fade(x - i), v = fade(y - j)
+    return (at(i, j) * (1 - u) + at(i + 1, j) * u) * (1 - v) + (at(i, j + 1) * (1 - u) + at(i + 1, j + 1) * u) * v
+  }
+}
+
+/** A texture from a function of each pixel's place, from 0 to 1 each way, that gives the pixel's red, green and blue from 0 to 1. */
+function computed(size, pixel, {repeat} = {}) {
+  return drawn(size, size, x => {
+    const d = x.createImageData(size, size)
+    for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
+      const [r, g, b] = pixel(i / size, j / size), k = (j * size + i) * 4
+      d.data[k] = r * 255; d.data[k + 1] = g * 255; d.data[k + 2] = b * 255; d.data[k + 3] = 255
+    }
+    x.putImageData(d, 0, 0)
+  }, {repeat})
+}
+
+/** How far the clear coat of the paint leans from the surface under it, as a slope. Sprayed paint on pressed metal is never flat. */
+export const WAVES = .028
+/** How much of a baked shadow also takes away the light of the lamps of the studio, from 0 to 1. */
+export const CAVITY = .7
+
 /** One material for each name in the contract, and the few that only the page uses. */
 export function createMaterials() {
   const random = seeded(7)
@@ -35,8 +65,23 @@ export function createMaterials() {
     x.fillStyle = '#777'; x.fillRect(0, 0, w, h); x.lineWidth = 7; x.lineCap = 'round'
     for (const [c, d] of [['#fff', 1], ['#222', -1]]) { x.strokeStyle = c; for (let i = -64; i < 128; i += 16) { x.beginPath(); x.moveTo(i, d > 0 ? 0 : 64); x.lineTo(i + 64, d > 0 ? 64 : 0); x.stroke() } }
   }, {repeat: [46, 3]})
+  // the clear coat: slow waves in its surface, and places where hands have dulled it
+  const wave = [smoothNoise(6, random), smoothNoise(17, random)], height = (u, v) => wave[0](u * 6, v * 6) + .3 * wave[1](u * 17, v * 17), e = 1 / 256
+  const waves = computed(256, (u, v) => {
+    const sx = (height(u + e, v) - height(u - e, v)) / (12 * e) * WAVES, sy = (height(u, v + e) - height(u, v - e)) / (12 * e) * WAVES, n = 1 / Math.hypot(sx, sy, 1)
+    return [.5 - sx * n * .5, .5 - sy * n * .5, .5 + n * .5]
+  }, {repeat: [9, 9]})
+  const dull = [smoothNoise(5, random), smoothNoise(23, random)]
+  const prints = computed(256, (u, v) => {
+    const blot = Math.max(0, dull[0](u * 5, v * 5) * 1.6 - .78) * (.6 + .8 * dull[1](u * 23, v * 23)), g = Math.min(1, .3 + blot * 2.2)
+    return [g, g, g]
+  }, {repeat: [4, 4]})
   const P = (color, o = {}) => new T.MeshPhysicalMaterial({color, ...o})
-  const enamel = (c, o = {}) => P(c, {roughness: .46, roughnessMap: smudge, clearcoat: 1, clearcoatRoughness: .07, ...o})
+  const enamel = (c, o = {}) => {
+    const {clearcoatRoughness = .07, ...rest} = o
+    // the map takes the clear coat from a third of this where it is clean to all of it where it is dull
+    return P(c, {roughness: .46, roughnessMap: smudge, clearcoat: 1, clearcoatRoughness: clearcoatRoughness * 3.3, clearcoatRoughnessMap: prints, clearcoatNormalMap: waves, ...rest})
+  }
   const glow = (r, g, b) => new T.MeshBasicMaterial({color: new T.Color(r, g, b)})
   const m = {
     paper: P('#f7c41c', {roughness: .93}),
@@ -65,9 +110,21 @@ export function createMaterials() {
   return m
 }
 
+/**
+ * The 3D library takes a baked shadow away from the light of the sky only. Where two parts meet, the lamps of the studio
+ * do not reach either, so a part of the baked shadow is also taken from their light.
+ */
+export function deepen(shader) {
+  shader.fragmentShader = shader.fragmentShader.replace('#include <aomap_fragment>', /* glsl */`#include <aomap_fragment>
+    #ifdef USE_AOMAP
+      float cavity = mix( 1., ambientOcclusion, ${CAVITY.toFixed(3)} );
+      reflectedLight.directDiffuse *= cavity; reflectedLight.directSpecular *= cavity;
+    #endif`)
+}
+
 /** The same material with a baked shadow texture. Materials that give their own light take none. */
 export function withShadow(material, texture) {
   const m = material.clone(); m.name = material.name
-  if (m.isMeshStandardMaterial && texture) { m.aoMap = texture; m.aoMapIntensity = 1 }
+  if (m.isMeshStandardMaterial && texture) { m.aoMap = texture; m.aoMapIntensity = 1; m.onBeforeCompile = deepen }
   return m
 }

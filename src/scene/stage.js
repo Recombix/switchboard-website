@@ -6,6 +6,7 @@ import {OutputPass} from 'three/examples/jsm/postprocessing/OutputPass.js'
 import {SMAAPass} from 'three/examples/jsm/postprocessing/SMAAPass.js'
 import {createJudge} from '../site/gate-rules.js'
 import {createBloom} from './bloom.js'
+import {addLens} from './lens.js'
 
 const V = (x, y, z) => new T.Vector3(x, y, z)
 
@@ -29,9 +30,10 @@ function studio() {
 
 /**
  * @param {HTMLCanvasElement} canvas
- * @param {{onSlow?: () => void}} [options] onSlow is called when the device is too slow for the scene at its lowest quality
+ * @param {{onSlow?: () => void, grain?: boolean}} [options] onSlow is called when the device is too slow for the scene at its
+ *   lowest quality. grain: the picture has a camera's grain, which changes with each frame
  */
-export function createStage(canvas, {onSlow = () => {}} = {}) {
+export function createStage(canvas, {onSlow = () => {}, grain = true} = {}) {
   const renderer = new T.WebGLRenderer({canvas, antialias: false, powerPreference: 'high-performance'})
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFShadowMap
   renderer.toneMapping = T.NeutralToneMapping; renderer.toneMappingExposure = 1
@@ -53,7 +55,8 @@ export function createStage(canvas, {onSlow = () => {}} = {}) {
   // The models carry baked shadows for the places where parts meet, so the picture needs no shading from its own depth.
   // That shading was measured: it took half of each frame at a sharp screen's density and changed nothing that the eye sees.
   const composer = new EffectComposer(renderer)
-  composer.addPass(new RenderPass(scene, camera)); composer.addPass(createBloom()); composer.addPass(new OutputPass()); composer.addPass(new SMAAPass())
+  const output = new OutputPass(), lens = addLens(output, {grain})
+  composer.addPass(new RenderPass(scene, camera)); composer.addPass(createBloom()); composer.addPass(output); composer.addPass(new SMAAPass())
 
   let quality = 0, running = false, wanted = false, handle = 0, last = -1, clock = 0, frames = 0, triangles = 0, density = null
   const jobs = []
@@ -69,7 +72,7 @@ export function createStage(canvas, {onSlow = () => {}} = {}) {
   /** 0: the screen's own sharpness, up to 2. 1: one pixel for each point at most. 2: also no live shadows; the baked ones remain. */
   function setQuality(n) { quality = Math.max(0, Math.min(2, n)); key.castShadow = quality < 2; size() }
 
-  function render(dt = 0) { renderer.info.reset(); composer.render(dt); triangles = renderer.info.render.triangles }
+  function render(dt = 0) { renderer.info.reset(); lens.aim(camera); lens.tick(); composer.render(dt); triangles = renderer.info.render.triangles }
 
   function frame(now) {
     handle = requestAnimationFrame(frame)
@@ -104,5 +107,7 @@ export function createStage(canvas, {onSlow = () => {}} = {}) {
     /** Runs the frame jobs for a number of seconds without drawing, in steps of 1/60 second: for a still that is the same on every run. */
     advance(seconds) { for (let t = 0; t < seconds; t += 1 / 60) { clock += 1 / 60; for (const job of jobs) job(1 / 60, clock) } },
     get quality() { return quality }, get running() { return running }, /** The page wants the loop to run; it runs when the tab is in view. */ get wanted() { return wanted }, get frames() { return frames }, get triangles() { return triangles }, get clock() { return clock },
+    /** How strong the grain of the picture is; 0 in a still. */
+    get grain() { return output.uniforms.lensGrain.value },
   }
 }
