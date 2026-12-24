@@ -10,6 +10,7 @@ it('darkens the corners before the light becomes screen colours, and adds the gr
   expect(corner).toBeGreaterThan(0)
   expect(tone).toBeGreaterThan(corner)
   expect(grain).toBeGreaterThan(shader.indexOf('sRGBTransferOETF'))
+  expect(shader.indexOf('float lensHash( vec2 p )'), 'the grain\'s own function is outside main').toBeLessThan(shader.indexOf('void main()'))
   expect(shader.trim().endsWith('}')).toBe(true)
 })
 
@@ -27,7 +28,7 @@ it('covers the camera\'s field of view, and gives each frame new grain', () => {
   const [x, y] = pass.uniforms.lensField.value
   expect(y).toBeCloseTo(Math.tan(15 * Math.PI / 180), 6)
   expect(x).toBeCloseTo(y * 1.6, 6)
-  const before = pass.uniforms.lensSeed.value
-  lens.tick()
-  expect(pass.uniforms.lensSeed.value).not.toBe(before)
+  const seeds = new Set()
+  for (let i = 0; i < 600; i++) { lens.tick(); const [x, y] = pass.uniforms.lensSeed.value; expect(x).toBeLessThan(64); expect(y).toBeLessThan(64); seeds.add(`${x},${y}`) }
+  expect(seeds.size, 'ten seconds of frames, each with its own grain').toBe(600)
 })

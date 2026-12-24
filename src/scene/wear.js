@@ -4,6 +4,8 @@ import {drawn} from './materials.js'
 
 /** How wide the patch of scuffs round a socket is, and how many kinds of patch there are along one side of the texture. */
 const PATCH = .38, KINDS = 2, CELL = 256
+/** How far in front of the paint a patch lies: under the number cards, which are 0.0012 in front of it, and under the light of the lamps. */
+export const SCUFF_LIFT = .0004
 
 /** Draws the kinds of scuff patch: white where the paint is clean, grey where it is marked. The marks stay inside each patch. */
 function scuffs(random) {
@@ -36,7 +38,7 @@ function scuffs(random) {
 /** The material of the scuff patches: it takes light away from the paint under it, and nothing where the patch is white. */
 export function createScuffMaterial(random) {
   return new T.ShaderMaterial({
-    name: 'scuffs', blending: T.MultiplyBlending, premultipliedAlpha: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1,
+    name: 'scuffs', blending: T.MultiplyBlending, premultipliedAlpha: true, transparent: true, depthWrite: false,
     uniforms: {marks: {value: scuffs(random)}},
     vertexShader: /* glsl */`
       attribute vec3 kind;
@@ -63,7 +65,7 @@ export function createScuffs(sockets, random) {
   const mesh = new T.InstancedMesh(geometry, createScuffMaterial(random), sockets.length)
   const p = new T.Vector3(), q = new T.Quaternion(), turn = new T.Quaternion(), out = new T.Vector3(), Z = new T.Vector3(0, 0, 1), one = new T.Vector3(1, 1, 1), m = new T.Matrix4()
   sockets.forEach((s, i) => {
-    q.fromArray(s.q); p.fromArray(s.p).add(out.set(0, 0, .0018).applyQuaternion(q))
+    q.fromArray(s.q); p.fromArray(s.p).add(out.set(0, 0, SCUFF_LIFT).applyQuaternion(q))
     m.compose(p, q.multiply(turn.setFromAxisAngle(Z, random() * Math.PI * 2)), one); mesh.setMatrixAt(i, m)
     kind.set([Math.floor(random() * KINDS), Math.floor(random() * KINDS), .35 + random() * .65], i * 3)
   })

@@ -112,14 +112,27 @@ export function createMaterials() {
 
 /**
  * The 3D library takes a baked shadow away from the light of the sky only. Where two parts meet, the lamps of the studio
- * do not reach either, so a part of the baked shadow is also taken from their light.
+ * do not reach either, so a part of the baked shadow is also taken from their light: from what the surface, its clear
+ * coat and its cloth give back of it.
  */
 export function deepen(shader) {
   shader.fragmentShader = shader.fragmentShader.replace('#include <aomap_fragment>', /* glsl */`#include <aomap_fragment>
     #ifdef USE_AOMAP
       float cavity = mix( 1., ambientOcclusion, ${CAVITY.toFixed(3)} );
       reflectedLight.directDiffuse *= cavity; reflectedLight.directSpecular *= cavity;
+      #ifdef USE_CLEARCOAT
+        clearcoatSpecularDirect *= cavity;
+      #endif
+      #ifdef USE_SHEEN
+        sheenSpecularDirect *= cavity;
+      #endif
     #endif`)
+}
+
+/** A copy of a material that the scene changes for one part. The 3D library's own copy loses the change to its shader. */
+export function alike(material) {
+  const m = material.clone(); m.name = material.name; m.onBeforeCompile = material.onBeforeCompile
+  return m
 }
 
 /** The same material with a baked shadow texture. Materials that give their own light take none. */

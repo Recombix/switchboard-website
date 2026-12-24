@@ -260,7 +260,7 @@ test('a lamp heats when its line gets a cord, and cools more slowly when the cor
       for (const line of x.board.lines.values()) {
         const level = lamps.level(line.id), on = line.lamp !== 'off', since = now - (changed.get(line.id) ?? -1e9)
         if (level > .05 && level < .95) { if (on) seen.heating++; else seen.cooling++ }
-        if (since > 1500 && level !== (on ? 1 : 0)) seen.wrong.push(`${line.id} is ${line.lamp} at ${level}`)   // long after a change, a lamp is full or dark
+        if (line.lamp !== 'flash' && since > 1500 && level !== (on ? 1 : 0)) seen.wrong.push(`${line.id} is ${line.lamp} at ${level}`)   // long after a change, a lamp is full or dark
       }
       if (now - t0 < 6000) requestAnimationFrame(frame); else done(seen)
     }
@@ -272,47 +272,90 @@ test('a lamp heats when its line gets a cord, and cools more slowly when the cor
   expect(said).toEqual([])
 })
 
-test('a lit lamp lights the paint of the panel round it', async ({page}) => {
-  await open(page, '/?still=1')
+/**
+ * Runs in the page. The colours of the frozen frame at a place by each lamp of the side bays, where no cord and no arm
+ * is in front of the board: the middle value of red + green + blue, of 765, for the lit lamps and for the dark ones.
+ * place: beside is along the panel and up is toward the next row, from the middle of the lamp.
+ */
+const BY_LAMP = `async (x, beside, up) => {
+  const canvas = x.stage.renderer.domElement, w = canvas.width, h = canvas.height
+  const img = new Image(); img.src = x.snapshot('image/png', 1, w, h); await img.decode()
+  const flat = document.createElement('canvas'); flat.width = w; flat.height = h
+  const pen = flat.getContext('2d', {willReadFrequently: true}); pen.drawImage(img, 0, 0)
+  const at = x.stage.camera.position.clone(), lit = [], dark = [], middle = list => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)]
+  for (const line of x.board.lines.values()) {
+    if (line.bay === 'AGENTS') continue
+    const turn = 2 * Math.atan2(line.q[1], line.q[3])
+    at.set(line.p[0] + beside * Math.cos(turn), line.p[1] + x.layout.lamp.dy + up, line.p[2] - beside * Math.sin(turn)).project(x.stage.camera)
+    const [r, g, b] = pen.getImageData(Math.round((at.x * .5 + .5) * w), Math.round((-at.y * .5 + .5) * h), 1, 1).data
+    ;(line.lamp === 'off' ? dark : lit).push(r + g + b)
+  }
+  return {lit: middle(lit), dark: middle(dark), lamps: lit.length}
+}`
+
+test('the glass of a lit lamp glows, and a lit lamp lights the paint round it but not the number card above it', async ({page}) => {
+  const said = await open(page, '/?still=1')
   await live(page)
-  // The paint beside each lamp of the side bays, where no cord and no arm is in front of it: with the light of the
-  // lamps on the panel, and with that light taken away. The glow of the glass itself is in both pictures.
-  const got = await page.evaluate(async () => {
-    const x = window.__exchange, canvas = x.stage.renderer.domElement, w = canvas.width, h = canvas.height, light = x.stage.scene.getObjectByName('the light of the lamps on the panel')
-    const at = x.stage.camera.position.clone(), middle = list => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)]
-    async function paint() {
-      const img = new Image(); img.src = x.snapshot('image/png', 1, w, h); await img.decode()
-      const flat = document.createElement('canvas'); flat.width = w; flat.height = h
-      const pen = flat.getContext('2d', {willReadFrequently: true}); pen.drawImage(img, 0, 0)
-      const lit = [], dark = []
-      for (const line of x.board.lines.values()) {
-        if (line.bay === 'AGENTS') continue
-        const turn = 2 * Math.atan2(line.q[1], line.q[3]), beside = .11
-        at.set(line.p[0] + beside * Math.cos(turn), line.p[1] + x.layout.lamp.dy, line.p[2] - beside * Math.sin(turn)).project(x.stage.camera)
-        const [r, g, b] = pen.getImageData(Math.round((at.x * .5 + .5) * w), Math.round((-at.y * .5 + .5) * h), 1, 1).data
-        ;(line.lamp === 'off' ? dark : lit).push(r + g + b)
-      }
-      return {lit: middle(lit), dark: middle(dark), lamps: lit.length}
-    }
-    const on = await paint()
+  // Each place is looked at with the light of the lamps on the panel, and with that light taken away. The glow of the
+  // glass itself is in both pictures.
+  const got = await page.evaluate(async byLamp => {
+    const x = window.__exchange, by = eval(`(${byLamp})`), light = x.stage.scene.getObjectByName('the light of the lamps on the panel')
+    const look = async () => ({glass: await by(x, 0, 0), paint: await by(x, .11, 0), card: await by(x, 0, .103)})
+    const on = await look()
     light.visible = false
-    const off = await paint()
+    const off = await look()
     light.visible = true
-    return {on, off, found: Boolean(light)}
-  })
-  console.log(`the paint beside a lamp, red + green + blue of 765: ${got.on.lit} by a lit lamp and ${got.off.lit} without the lamp's light on the panel; ${got.on.dark} by a dark lamp`)
-  expect(got.on.lamps).toBeGreaterThanOrEqual(5)
-  expect(got.on.lit - got.off.lit, 'the paint by a lit lamp is brighter for the lamp\'s light').toBeGreaterThanOrEqual(20)
-  expect(Math.abs(got.on.dark - got.off.dark), 'a dark lamp lights nothing').toBeLessThanOrEqual(2)
+    return {on, off}
+  }, BY_LAMP)
+  console.log(`red + green + blue of 765. The glass: ${got.on.glass.lit} lit, ${got.on.glass.dark} dark. The paint beside a lit lamp: ${got.on.paint.lit}, and ${got.off.paint.lit} without the lamp's light. The card above a lit lamp: ${got.on.card.lit}, and ${got.off.card.lit} without.`)
+  expect(got.on.glass.lamps).toBeGreaterThanOrEqual(5)
+  expect(got.on.glass.lit, 'the glass of a lit lamp is bright').toBeGreaterThanOrEqual(600)
+  expect(got.on.glass.dark, 'the glass of a dark lamp is dark').toBeLessThanOrEqual(400)
+  expect(got.on.paint.lit - got.off.paint.lit, 'the paint by a lit lamp is brighter for the lamp\'s light').toBeGreaterThanOrEqual(20)
+  expect(Math.abs(got.on.paint.dark - got.off.paint.dark), 'a dark lamp lights nothing').toBeLessThanOrEqual(2)
+  expect(Math.abs(got.on.card.lit - got.off.card.lit), 'the light has the colour of the paint, so it stays off the card').toBeLessThanOrEqual(2)
+  expect(said).toEqual([])
 })
 
-test('the live scene has the grain of a camera, and a still has none and is the same every time', async ({page}) => {
-  await open(page)
-  await live(page)
-  expect(await page.evaluate(() => window.__exchange.stage.grain)).toBeGreaterThan(0)
+test('the picture gets less light toward its corners', async ({page}) => {
   await open(page, '/?still=1')
   await live(page)
-  const still = await page.evaluate(() => { const x = window.__exchange, shot = () => x.snapshot('image/png', 1, 720, 450); return {grain: x.stage.grain, same: shot() === shot()} })
-  expect(still.grain).toBe(0)
-  expect(still.same, 'two pictures of the still are the same').toBe(true)
+  const got = await page.evaluate(async () => {
+    const x = window.__exchange, falloff = x.stage.lens.lensFalloff, usual = falloff.value
+    async function look() {
+      const img = new Image(); img.src = x.snapshot('image/png', 1, 720, 450); await img.decode()
+      const flat = document.createElement('canvas'); flat.width = 720; flat.height = 450
+      const pen = flat.getContext('2d', {willReadFrequently: true}); pen.drawImage(img, 0, 0)
+      const sum = (px, py) => { const [r, g, b] = pen.getImageData(px, py, 1, 1).data; return r + g + b }
+      return {corner: sum(716, 4), middle: sum(360, 20)}                      // both on the wall
+    }
+    const lens = await look()
+    falloff.value = 0
+    const none = await look()
+    falloff.value = usual
+    return {lens, none, usual}
+  })
+  console.log(`a top corner of the wall, red + green + blue of 765: ${got.lens.corner} through the lens, ${got.none.corner} without it; the top middle: ${got.lens.middle} and ${got.none.middle}`)
+  expect(got.usual).toBeGreaterThan(0)
+  expect(got.none.corner - got.lens.corner, 'the corner loses light').toBeGreaterThanOrEqual(15)
+  expect(got.none.corner - got.lens.corner, 'the corner loses more than the top middle').toBeGreaterThan((got.none.middle - got.lens.middle) * 2)
+})
+
+test('the live scene has the grain of a camera, and a still has none and is the same on every visit', async ({page}) => {
+  await open(page)
+  await live(page)
+  await page.click('#pause')
+  // nothing moves while the scene is paused, so two pictures of it differ only by their grain
+  const paused = await page.evaluate(() => { const x = window.__exchange, shot = () => x.snapshot('image/png', 1, 720, 450); return {grain: x.stage.lens.lensGrain.value, same: shot() === shot()} })
+  expect(paused.grain).toBeGreaterThan(0)
+  expect(paused.same, 'two pictures of the paused scene have different grain').toBe(false)
+  const stills = []
+  for (let visit = 0; visit < 2; visit++) {
+    await open(page, '/?still=1')
+    await live(page)
+    stills.push(await page.evaluate(() => { const x = window.__exchange, shot = () => x.snapshot('image/png', 1, 720, 450); return {grain: x.stage.lens.lensGrain.value, first: shot(), same: shot() === shot()} }))
+  }
+  expect(stills[0].grain).toBe(0)
+  expect(stills[0].same, 'two pictures of one still are the same').toBe(true)
+  expect(stills[1].first === stills[0].first, 'the still is the same on a second visit').toBe(true)
 })

@@ -107,7 +107,7 @@ export function createStage(canvas, {onSlow = () => {}, grain = true} = {}) {
     /** Runs the frame jobs for a number of seconds without drawing, in steps of 1/60 second: for a still that is the same on every run. */
     advance(seconds) { for (let t = 0; t < seconds; t += 1 / 60) { clock += 1 / 60; for (const job of jobs) job(1 / 60, clock) } },
     get quality() { return quality }, get running() { return running }, /** The page wants the loop to run; it runs when the tab is in view. */ get wanted() { return wanted }, get frames() { return frames }, get triangles() { return triangles }, get clock() { return clock },
-    /** How strong the grain of the picture is; 0 in a still. */
-    get grain() { return output.uniforms.lensGrain.value },
+    /** The settings of the lens, each as {value}: lensFalloff, and lensGrain, which is 0 in a still. */
+    lens: output.uniforms,
   }
 }

@@ -7,6 +7,11 @@ export const HEAT = 30, COOL = 10
 const FLASH = 9
 /** How much of a lamp's light the paint of the panel gives back, and how far above the panel the light comes from. */
 const POOL = .3, HEIGHT = .06, POOL_SIZE = .8
+/**
+ * How far in front of the paint the patch of light lies. The number cards are 0.0012 in front of the paint, so they hide
+ * the patch: it has the colour of the paint, and it would turn the ink of a number orange.
+ */
+export const POOL_LIFT = .0008
 const AMBER = new T.Color(10, 6.2, 1.2)
 const COLOUR = {lit: AMBER, flash: AMBER, green: new T.Color(.6, 6, 2)}
 const PAINT = new T.Color('#f6ba0a')
@@ -53,7 +58,7 @@ export function createJewel() {
 /** The light of a lamp on the panel round it: what a small light just above a flat, painted surface gives. */
 export function createPool() {
   return new T.ShaderMaterial({
-    name: 'pool', blending: T.AdditiveBlending, depthWrite: false, transparent: true, polygonOffset: true, polygonOffsetFactor: -1,
+    name: 'pool', blending: T.AdditiveBlending, depthWrite: false, transparent: true,
     uniforms: {paint: {value: PAINT.clone().multiplyScalar(POOL)}, height2: {value: (HEIGHT / POOL_SIZE) ** 2}},
     vertexShader: /* glsl */`
       varying vec2 vAt; varying vec3 vLight;
@@ -66,7 +71,7 @@ export function createPool() {
       varying vec2 vAt; varying vec3 vLight;
       void main() {
         float r2 = dot( vAt, vAt );
-        float light = pow( height2 / ( r2 + height2 ), 1.5 ) * smoothstep( .25, .1, r2 );   // nothing at the edge of the patch
+        float light = pow( height2 / ( r2 + height2 ), 1.5 ) * ( 1. - smoothstep( .1, .25, r2 ) );   // nothing at the edge of the patch
         gl_FragColor = vec4( vLight * paint * light, 1. );
       }`,
   })
@@ -90,7 +95,7 @@ export function createLamps({scene, dome, places, board}) {
   const lamps = new Map(places.map((place, i) => {
     q.fromArray(place.q); p.fromArray(place.p)
     const on = new T.Matrix4().compose(p, q, new T.Vector3(1.08, 1.08, 1.08))
-    const patch = new T.Matrix4().compose(p.clone().add(out.set(0, 0, .0024).applyQuaternion(q)), q, new T.Vector3(POOL_SIZE, POOL_SIZE, 1))
+    const patch = new T.Matrix4().compose(p.clone().add(out.set(0, 0, POOL_LIFT).applyQuaternion(q)), q, new T.Vector3(POOL_SIZE, POOL_SIZE, 1))
     const state = board.lines.get(place.id).lamp
     return [place.id, {i, on, patch, level: state === 'off' ? 0 : 1, colour: COLOUR[state] ?? COLOUR.lit}]   // a lamp that is on at the start is hot already
   }))

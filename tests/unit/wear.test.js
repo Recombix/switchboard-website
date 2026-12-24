@@ -1,7 +1,10 @@
 import {Color, ShaderLib} from 'three'
 import {describe, expect, it} from 'vitest'
-import {CAVITY, deepen, seeded, smoothNoise} from '../../src/scene/materials.js'
-import {tarnish} from '../../src/scene/wear.js'
+import {readFileSync} from 'node:fs'
+import {MeshPhysicalMaterial} from 'three'
+import {POOL_LIFT} from '../../src/scene/lamps.js'
+import {CAVITY, alike, deepen, seeded, smoothNoise} from '../../src/scene/materials.js'
+import {SCUFF_LIFT, tarnish} from '../../src/scene/wear.js'
 
 describe('the brass of a socket ring', () => {
   it('is not the same on every ring, and is never brighter than new brass', () => {
@@ -37,4 +40,29 @@ it('takes a part of a baked shadow from the light of the studio lamps too', () =
   deepen(shader)
   expect(shader.fragmentShader).toContain(`mix( 1., ambientOcclusion, ${CAVITY.toFixed(3)} )`)
   expect(shader.fragmentShader.indexOf('reflectedLight.directDiffuse *= cavity')).toBeLessThan(shader.fragmentShader.indexOf('vec3 totalDiffuse ='))
+  // the clear coat and the cloth have their own sums in the library's shader, and the library must still name them so
+  for (const name of ['clearcoatSpecularDirect', 'sheenSpecularDirect']) {
+    expect(shader.fragmentShader).toContain(`${name} *= cavity`)
+    expect(ShaderLib.physical.fragmentShader, `the library still uses ${name}`).toContain(name)
+  }
+})
+
+it('keeps the shadow change in a copy of a material', () => {
+  const first = new MeshPhysicalMaterial({color: '#d3200f'}); first.name = 'red'; first.onBeforeCompile = deepen
+  const copy = alike(first)
+  expect(copy).not.toBe(first)
+  expect(copy.onBeforeCompile).toBe(deepen)
+  expect(copy.name).toBe('red')
+  expect(copy.color.getHexString()).toBe('d3200f')
+})
+
+// The scuffs and the light of the lamps have the colour of the paint, so a number card must hide them.
+it('puts the scuffs and the light of the lamps under the number cards', () => {
+  const layout = JSON.parse(readFileSync('public/models/layout.json', 'utf8')), bay = layout.bays.find(b => b.name === 'AGENTS')
+  const card = bay.strips[0].p[2] - layout.sockets.find(s => s.bay === 'AGENTS').p[2]
+  expect(card).toBeGreaterThan(0)
+  expect(SCUFF_LIFT).toBeGreaterThan(0)
+  expect(POOL_LIFT).toBeGreaterThan(SCUFF_LIFT)
+  expect(POOL_LIFT).toBeLessThan(card)
+  expect(card - POOL_LIFT, 'with room for the depth that a graphics card can tell apart').toBeGreaterThanOrEqual(.0003)
 })

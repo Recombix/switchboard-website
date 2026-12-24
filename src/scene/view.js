@@ -2,7 +2,7 @@
 import * as T from 'three'
 import {swing} from './cords.js'
 import {createLamps} from './lamps.js'
-import {drawn, seeded, withShadow} from './materials.js'
+import {alike, drawn, seeded, withShadow} from './materials.js'
 import {headline as headlinePlace} from './stations.js'
 import {createScuffs, tarnish} from './wear.js'
 
@@ -108,7 +108,7 @@ export function createView({stage, parts, layout, board, robot, materials, cards
   const keyAt = layout.keys.map(k => { const q = new T.Quaternion(...k.q); if (k.away) q.multiply(half); return new T.Matrix4().compose(V(...k.p), q, V(1, 1, 1)) })
   for (const im of many('DeskKey', keyAt)) {
     if (im.material.name !== 'red') continue
-    im.material = im.material.clone(); im.material.color.set('#ffffff')                  // the ball takes its colour from the key
+    im.material = alike(im.material); im.material.color.set('#ffffff')                  // the ball takes its colour from the key
     layout.keys.forEach((k, i) => im.setColorAt(i, k.red ? KEY_RED : KEY_BLACK))
   }
   // a lamp that is on: lit glass over the dark glass, and its light on the panel
