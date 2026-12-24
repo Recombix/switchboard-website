@@ -149,7 +149,9 @@ export function createView({stage, parts, layout, board, robot, materials, cards
     const label = part('Label'), [mesh] = meshesOf(label)
     const mask = lettering(512, 200, x => { x.font = `900 104px ${FONT}`; x.fillText('SB-01', 14, 108); x.font = `800 40px ${FONT}`; x.fillText('OPERATOR', 18, 174) })
     mask.flipY = false
-    mesh.material = new T.MeshPhysicalMaterial({color: LETTERS, alphaMap: mask, alphaTest: .5, roughness: .45, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2})
+    // The letters are blended onto the torso, as the headline is onto the wall. Letters cut out at a hard edge have steps,
+    // and the samples of each pixel do not smooth a cut inside a surface.
+    mesh.material = new T.MeshPhysicalMaterial({color: LETTERS, alphaMap: mask, transparent: true, depthWrite: false, roughness: .45, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2})
     mesh.castShadow = false; body.add(label)
   }
   const arms = [-1, 1].map((side, i) => {
