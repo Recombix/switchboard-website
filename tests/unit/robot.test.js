@@ -207,8 +207,8 @@ const roaming = (random = () => 0.5) => {
 const run = (r, seconds, each, dt = 1 / 60) => { for (let i = 0, n = Math.round(seconds / dt); i < n; i++) { r.step(dt); each?.(i) } }
 const holds = arm => Boolean(arm.job?.cord) && arm.phase > PHASE.REACH && arm.phase < PHASE.RETURN
 
-it('the first nine seconds are the same as before the robot could leave the centre: the stills depend on them', () => {
-  // the same start as main.js, with the layout that the page uses
+/** The same start as main.js, with the layout that the page uses. */
+const asThePage = () => {
   const l = JSON.parse(readFileSync('public/models/layout.json', 'utf8')), random = seeded(5), b = createBoard(l), r = createRobot(b, l, {random})
   for (const c of l.cords) {
     if (c.line) { b.plug(c.id, c.line); continue }
@@ -216,6 +216,11 @@ it('the first nine seconds are the same as before the robot could leave the cent
     b.plug(c.id, free[Math.floor(random() * free.length)])
   }
   r.roam(true)
+  return {l, b, r}
+}
+
+it('the first nine seconds are the same as before the robot could leave the centre: the stills depend on them', () => {
+  const {r} = asThePage()
   const seen = []; let frame = 0, still
   r.on(e => { if (e.type === 'plugged') seen.push([frame, e.cord, e.line]) })
   for (; frame < 540; frame++) { r.step(1 / 60); if (frame === 359) still = r.pose() }
@@ -229,7 +234,7 @@ it('the first nine seconds are the same as before the robot could leave the cent
 it('from the station of its bay the hand reaches every socket of the bay, with the plug seated and pulled out', () => {
   const {l, r} = roaming()
   for (const s of l.sockets) {
-    const p = r.rail.toRobot(r.rail.stations.get(s.bay), s.p), i = p[0] < -1e-9 ? 0 : 1, sh = l.robot.shoulders[i], root = [sh[0], sh[1] + l.robot.hip, sh[2] + l.robot.seat[2]]
+    const p = r.rail.toRobot(r.rail.stations.get(s.bay), s.p), i = p[0] < -1e-3 ? 0 : 1, sh = l.robot.shoulders[i], root = [sh[0], sh[1] + l.robot.hip, sh[2] + l.robot.seat[2]]
     for (const out of [0.28, 0.58]) expect(reach(root, [p[0], p[1], p[2] + out], l.robot.upper, l.robot.fore, l.robot.extend, i ? 1 : -1).gap, `${s.id}, ${out} from the panel`).toBeLessThan(1e-3)
   }
 })
@@ -379,4 +384,50 @@ it('runs for ten minutes with clicks on every bay: no plug is in a hand while th
   expect(plugged).toBeGreaterThan(200)
   run(r, 6)                                                    // the last click gets its cord
   expect(b.lines.get(asked).cord).not.toBe(null)
+})
+
+// ---------- found by the reader of the plan ----------
+it('three quick clicks, the last for the other arm at the bay where the stool stands again: its cord is in within 2 seconds', () => {
+  let worst = 0, tried = 0
+  for (let start = 60; start < 540; start += 5) for (const gap1 of [3, 6, 12, 20]) for (const gap2 of [20, 28, 36, 44]) {
+    const {b, r} = asThePage(), x = id => b.lines.get(id).p[0], go = n => { for (let i = 0; i < n; i++) r.step(1 / 60) }
+    go(start)
+    if (!r.send(b.free('PROJECTS')[3])) continue                // 1: a line of another bay
+    go(gap1)
+    if (!r.send(b.free('AGENTS').find(id => x(id) < 0))) continue   // 2: back, for the left arm
+    go(gap2)
+    if (r.place.moving || r.place.at !== 'AGENTS') continue       // 3: for the right arm, when the stool stands again
+    const right = b.free('AGENTS').filter(id => x(id) > 0).at(-1)
+    if (!r.send(right)) continue
+    tried++; worst = Math.max(worst, until(r, right, 1 / 60))
+  }
+  expect(tried).toBeGreaterThan(200)
+  expect(worst, 'the slowest third click').toBeLessThanOrEqual(2)
+})
+it('the middle column of a side bay goes to the right arm, with the layout of the page and with the fixture', () => {
+  for (const start of [asThePage, roaming]) for (const bay of ['PROJECTS', 'PULL REQUESTS']) {
+    const {b, r} = start(), line = `${bay}-18`, sides = []
+    expect(b.lines.get(line)).toMatchObject({row: 2, col: 3})
+    r.on(e => { if (e.type === 'plugged' && e.line === line) sides.push(e.side) })
+    expect(r.send(line)).toBe(true)
+    run(r, 4)
+    expect(sides, `${line}, ${start.name}`).toEqual([1])
+  }
+})
+it('when the side bays go out of the picture, the robot is back at the centre within 1.75 seconds: its hands hurry', () => {
+  let worst = 0
+  for (let t0 = 9; t0 < 40; t0 += 0.11) {
+    const {b, r} = roaming()
+    run(r, t0)
+    if (r.place.at === 'AGENTS' && !r.place.moving) continue
+    r.roam(false)
+    let t = 0
+    while ((r.place.at !== 'AGENTS' || r.place.moving) && t < 5) { r.step(1 / 60); t += 1 / 60; expect(r.pose().cords.size).toBe(14) }
+    worst = Math.max(worst, t)
+    expect(t, `the side bays went out of the picture ${t0.toFixed(2)} s in`).toBeLessThanOrEqual((DUR[1] + DUR[2]) / HURRY + DUR[3] + GLIDE[0] + GLIDE[1] * 0.47 + 0.06)
+    run(r, 3, () => expect(r.place).toMatchObject({at: 'AGENTS', angle: 0, moving: false}))
+    expect([...b.lines.values()].filter(l => l.reservedBy && !r.arms.some(a => a.job?.line === l.id)), 'no line is left reserved').toEqual([])
+  }
+  expect(worst).toBeGreaterThan(1.2)
+  console.log(`back at the centre after at most ${worst.toFixed(2)} s`)
 })

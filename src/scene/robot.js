@@ -59,9 +59,10 @@ export function reach(root, target, upper, fore, extend, side) {
 export function createRobot(board, layout, {random = Math.random} = {}) {
   const R = layout.robot, GRIP = R.grip, listeners = [], rail = createRail(layout)
   const bays = new Map(layout.bays.map(b => [b.name, b])), sides = layout.bays.filter(b => b.name !== HOME).map(b => b.name)
-  // each line as the robot sees it from the station of the line's own bay: the side of the body that it is on gives the arm
+  // Each line as the robot sees it from the station of the line's own bay: the side of the body that it is on gives the arm.
+  // The middle column is at 0 but for the rounding of the layout, and goes to the right arm: columns are 0.3 apart.
   const own = new Map([...board.lines.values()].map(l => [l.id, rail.toRobot(rail.stations.get(l.bay), l.p)]))
-  const sideOf = id => own.get(id)[0] < -1e-9 ? -1 : 1
+  const sideOf = id => own.get(id)[0] < -1e-3 ? -1 : 1
   const number = id => Number(id.slice(-2))
   // where the stool is: the bay that it is at or glides to, its angle on the path, and what it will do next
   const place = {at: HOME, angle: 0, speed: 0, glide: null, goal: null, stay: STAY.first, roam: false, trips: 0, lag: 0, roll: 0}
@@ -235,16 +236,24 @@ export function createRobot(board, layout, {random = Math.random} = {}) {
     return null
   }
 
-  /** The visitor asks for a line of a bay that the stool is not at: the hands get free, and then the stool goes. */
-  function away(line) {
-    if (line.reservedBy) return false
+  /**
+   * The visitor waits for the robot at another bay: the hands get free, and then the stool goes. An arm that reaches
+   * for a plug lets it be, and a hand that holds a plug finishes faster (see step).
+   */
+  function leave(bay, line) {
     for (const arm of arms) {
       arm.waiting = null
       if (!arm.job) continue
       arm.job.asked = false
       if (arm.job.cord && arm.phase === PHASE.REACH) retreat(arm)
     }
-    place.goal = {bay: line.bay, line: line.id, asked: true}
+    place.goal = {bay, line, asked: true}
+  }
+
+  /** The visitor asks for a line of a bay that the stool is not at. */
+  function away(line) {
+    if (line.reservedBy) return false
+    leave(line.bay, line.id)
     return true
   }
 
@@ -266,7 +275,7 @@ export function createRobot(board, layout, {random = Math.random} = {}) {
     if (other.job) other.job.asked = false
     if (arm.job && arm.job.line === lineId) { arm.job.asked = true; arm.waiting = null; return true }
     if (!arm.job || arm.phase === PHASE.PUSH) { arm.waiting = lineId; arm.delay = arm.hold = 0; return true }   // only the latest click waits
-    if (arm.phase === PHASE.RETURN) { arm.waiting = lineId; if (ready()) finish(arm); return true }
+    if (arm.phase === PHASE.RETURN) { arm.waiting = lineId; arm.hold = 0; if (ready()) finish(arm); return true }
     board.release(arm.job.line); board.reserve(lineId, arm.job.cord); arm.job.line = lineId; arm.job.asked = true; arm.waiting = null
     if (arm.phase === PHASE.CARRY) { arm.start = carried.get(arm.job.cord).slice(); arm.t = 0 }
     return true
@@ -274,14 +283,15 @@ export function createRobot(board, layout, {random = Math.random} = {}) {
 
   /**
    * Lets the robot go to the side bays, or keeps it at the centre. The page turns this on while the side bays are in
-   * the picture. When it goes off, the robot finishes the plug that is in its hand and comes back.
+   * the picture. When it goes off, the visitor has moved in to the centre bay: the robot comes back as fast as for a
+   * click there, and a line of a side bay that was asked for is dropped.
    */
   function roam(on) {
     if (Boolean(on) === place.roam) return
     place.roam = Boolean(on)
     if (on) { place.stay = Math.max(place.stay, 3); return }
-    for (const arm of arms) if (arm.waiting && board.lines.get(arm.waiting).bay !== HOME) arm.waiting = null
-    place.goal = place.at !== HOME ? {bay: HOME} : null
+    if (place.at !== HOME) leave(HOME)
+    else place.goal = null
   }
 
   /** Where everything is now, for the view to draw. Plugs are in the room; the arms are in the robot's frame. */
