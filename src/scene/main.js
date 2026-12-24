@@ -18,23 +18,21 @@ export const STILL_AT = 6
 
 const {clamp, lerp} = MathUtils, ease = t => t * t * (3 - 2 * t)
 
-// The camera goes between the wide station and the near one, and shifts a little with the pointer.
+// The camera goes between the wide station and the near one. It does not follow the pointer: the view is still.
 function createRig(camera) {
   const look = new Vector3()
-  let want = 0, near = 0, mx = 0, my = 0, px = 0, py = 0
+  let want = 0, near = 0
   function update(dt) {
-    near += (want - near) * (1 - Math.exp(-dt * 2.8)); px += (mx - px) * (1 - Math.exp(-dt * 3.1)); py += (my - py) * (1 - Math.exp(-dt * 3.1))
+    near += (want - near) * (1 - Math.exp(-dt * 2.8))
     const {wide, near: close} = firstScreen(camera.aspect), n = ease(clamp(near, 0, 1)), at = (a, b, i) => lerp(a[i], b[i], n)
     if (camera.fov !== wide.fov) { camera.fov = wide.fov; camera.updateProjectionMatrix() }
-    camera.position.set(at(wide.p, close.p, 0) + px * .55, at(wide.p, close.p, 1) - py * .25, at(wide.p, close.p, 2))
+    camera.position.set(at(wide.p, close.p, 0), at(wide.p, close.p, 1), at(wide.p, close.p, 2))
     look.set(at(wide.look, close.look, 0), at(wide.look, close.look, 1), at(wide.look, close.look, 2)); camera.lookAt(look); camera.updateMatrixWorld()
   }
   return {
     update,
     /** Moves in over the robot's shoulder, or back. */
     near(on) { want = on ? 1 : 0 },
-    /** Where the pointer is in the window, from -1 to 1 each way. */
-    point(x, y) { mx = clamp(x, -1, 1); my = clamp(y, -1, 1) },
   }
 }
 
@@ -79,7 +77,7 @@ export async function startLive(canvas, ui, {signal, onSlow, frozen = false} = {
     const view = createView({stage, parts, layout, board, robot, materials, cards: ui.cards})
     const tick = (dt, clock) => { robot.step(dt); rig.update(dt); view.update(dt, clock); input?.update() }
     stage.each(tick)
-    if (!frozen) input = createInput({canvas, stage, board, robot, rig, list: ui.list, said: ui.said})
+    if (!frozen) input = createInput({canvas, stage, board, robot, list: ui.list, said: ui.said})
     onResize = () => { view.resize(); if (!stage.running) { tick(0, stage.clock); stage.render() } }   // the stage has set the new size already
     addEventListener('resize', onResize); ui.seat.addEventListener('click', onSeat)
     stage.size(); view.resize()

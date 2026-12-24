@@ -30,16 +30,9 @@ const where = (page, id) => page.evaluate(id => {
   return {x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height}
 }, id)
 
-/** Puts the pointer on a line. The view shifts with the pointer, so it follows the line until both are still. */
+/** Puts the pointer on a line. */
 async function pointAt(page, id) {
-  let p = await where(page, id)
-  for (let i = 0; i < 12; i++) {
-    await page.mouse.move(p.x, p.y)
-    await page.waitForTimeout(300)
-    const q = await where(page, id), moved = Math.hypot(q.x - p.x, q.y - p.y)
-    p = q
-    if (moved < 1.5) break
-  }
+  const p = await where(page, id)
   await page.mouse.move(p.x, p.y)
   return p
 }
@@ -65,7 +58,7 @@ test('a click on a free line of the AGENTS bay puts a cord in it, inside the tim
   const times = [], turns = []
   for (let n = 0; n < 5; n++) {
     const {id, p} = await pointAtFreeLine(page, n)
-    await expect(page.locator('#scene')).toHaveCSS('cursor', 'pointer')
+    await expect(page.locator('#scene'), 'the pointer keeps its arrow over a free line').toHaveCSS('cursor', 'auto')
     // The times are taken inside the page, from the click itself. The turn is the robot's head: the moment at which it
     // has gone a quarter of the way from where it looked to the clicked line.
     await page.evaluate(id => {
@@ -98,12 +91,26 @@ test('a click on a free line of the AGENTS bay puts a cord in it, inside the tim
   expect(said).toEqual([])
 })
 
+test('the view stays still when the pointer moves', async ({page}) => {
+  await open(page)
+  await live(page)
+  const camera = () => page.evaluate(() => { const c = window.__exchange.stage.camera; return [...c.position.toArray(), ...c.quaternion.toArray()] })
+  await page.mouse.move(720, 450)
+  await page.waitForTimeout(400)
+  const before = await camera()
+  for (const [x, y] of [[20, 20], [1420, 880], [1420, 20], [20, 880]]) {
+    await page.mouse.move(x, y, {steps: 8})
+    await page.waitForTimeout(700)                                      // some dozens of frames
+    expect(await camera(), `the camera with the pointer at ${x}, ${y}`).toEqual(before)
+  }
+})
+
 test('a line of a side bay does not take a click', async ({page}) => {
   await open(page)
   await live(page)
   const id = await page.evaluate(() => window.__exchange.board.free('PROJECTS').find(id => window.__exchange.board.lines.get(id).row > 1))
   const p = await pointAt(page, id)
-  await expect(page.locator('#scene')).not.toHaveCSS('cursor', 'pointer')
+  await expect(page.locator('#scene')).toHaveCSS('cursor', 'auto')
   await page.mouse.click(p.x, p.y)
   await page.waitForTimeout(2500)
   expect(await page.evaluate(id => { const x = window.__exchange, line = x.board.lines.get(id); return {cord: line.cord, reservedBy: line.reservedBy, wanted: x.robot.arms.some(a => a.job?.line === id || a.waiting === id)} }, id)).toEqual({cord: null, reservedBy: null, wanted: false})
