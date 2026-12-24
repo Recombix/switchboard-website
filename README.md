@@ -23,7 +23,7 @@ The design is in [`docs/specs/2026-12-23-the-exchange-website-spec.md`](docs/spe
 | `npm test` | Unit tests: the board, the robot's rules, the gate, the camera positions, the model files. No browser. |
 | `npm run check:models` | Checks the model files against the names the scene expects and the size budgets. |
 | `npm run check:build` | Checks the built site against the code and first-still budgets. Run it after `npm run build`. |
-| `npm run test:browser` | Browser tests: clicks, the keyboard, the time limits, the frame rate and every fallback. Then Lighthouse's accessibility check, which must score 95 or more. They build the site first. They need a graphics card, so they run on a Mac and not in the Netlify build. |
+| `npm run test:browser` | Browser tests: clicks, the keyboard, the time limits, the frame rate and every fallback. Then Lighthouse's accessibility check, which must score 95 or more: on a phone, on a desktop, and in a wide window where the side bays are open. They build the site first. They need a graphics card, so they run on a Mac and not in the Netlify build. |
 | `npm run check:lighthouse` | Lighthouse's accessibility check alone. Run it after `npm run build`. |
 | `npm run models` | Builds the models in Blender and packs them into `public/models/`. `npm run models -- robot` builds one file. |
 | `npm run stills` | Builds the site and takes the stills in `public/stills/` from it: one for each range of window shapes, and the picture for link previews. Build again after it. |
