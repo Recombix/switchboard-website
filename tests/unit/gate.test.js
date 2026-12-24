@@ -54,6 +54,15 @@ it('still sends a browser that holds its rate back to the stills when it falls w
   expect(watch(judge, 20, () => 1 / 30)).toEqual([{quality: 1}, {quality: 2}, {quality: 0}])
   expect(watch(judge, 10, () => 1 / 20)[0]).toBe('slow')
 })
+it('does not count the frames that build the picture again after a change of quality', () => {
+  // A browser that holds itself to 30 frames per second, on a screen with two steps. The second frame after each change
+  // takes a quarter of a second: the shaders are made again for it. Counted, it reads as 27 frames per second, a slow device.
+  const judge = createJudge({steps: [0, 2]})
+  let last = judge.quality, since = 99
+  const said = watch(judge, 30, quality => { if (quality !== last) { last = quality; since = 0 } return ++since === 2 ? .25 : 1 / 30 })
+  expect(said).toEqual([{quality: 2}, {quality: 0}])
+  expect(judge.quality).toBe(0)
+})
 it('skips the middle step on a screen where it changes nothing', () => {
   expect(watch(createJudge({steps: [0, 2]}), 20, quality => onScreen(quality === 0 ? .02 : .012))).toEqual([{quality: 2}])
 })

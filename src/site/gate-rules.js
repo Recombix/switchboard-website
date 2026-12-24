@@ -29,6 +29,7 @@ const SLOW_FPS = 30         // under this rate at the lowest quality the device 
 const LATE = 2              // a browser that holds itself to 30 frames a second reads a little under 30 when a frame is late
 const GAIN = 1.15           // a lower quality must make the scene this much faster, or it has bought nothing
 const LONG = .5             // a frame that takes longer than this is a hitch: one is not counted, three in a row are
+const SETTLE = 3            // the frames after a change of quality make the shaders and the picture's buffers again
 
 /**
  * Is the device too slow for the live scene?
@@ -48,22 +49,25 @@ export function isSlow(frameTimes) {
  *   on low power draws 30 frames a second whatever the picture costs). A worse picture buys nothing there, so the
  *   first quality comes back and stays.
  * - Three frames in a row that each take over half a second: the device is slow, at once.
+ * - The first three frames after a change of quality are not counted: they build the picture again, and one of them
+ *   takes long on any device. Counted, it made a browser that holds 30 frames a second read as slow.
  *
  * @param {{steps?: number[]}} [options] the quality steps that change something on this screen, best first
  */
 export function createJudge({steps = [0, 1, 2]} = {}) {
-  let times = [], total = 0, warm = 0, at = 0, first = null, held = false, long = 0
+  let times = [], total = 0, warm = 0, at = 0, first = null, held = false, long = 0, settle = 0
   const clear = () => { times = []; total = 0 }
-  const to = index => { at = index; clear(); return {quality: steps[at]} }
+  const to = index => { at = index; clear(); settle = SETTLE; return {quality: steps[at]} }
   return {
     get quality() { return steps[at] },
     /** Forgets the frames so far: the loop has started again after a pause. */
-    rest() { clear(); warm = 0; long = 0 },
+    rest() { clear(); warm = 0; long = 0; settle = 0 },
     /**
      * @param {number} dt the seconds that the last frame took
      * @returns {undefined | 'slow' | {quality: number}} what to do: nothing, go back to the stills, or draw at this quality
      */
     frame(dt) {
+      if (settle > 0) { settle--; return undefined }
       if (dt > LONG) { if (++long < 3) return undefined; long = 0; clear(); return 'slow' }
       long = 0
       if ((warm += dt) < WARM_UP) return undefined
