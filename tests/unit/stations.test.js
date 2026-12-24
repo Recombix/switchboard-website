@@ -1,6 +1,6 @@
 import {Vector3} from 'three'
 import {expect, it} from 'vitest'
-import {cameraAt, firstScreen, headline} from '../../src/scene/stations.js'
+import {cameraAt, firstScreen, headline, holds} from '../../src/scene/stations.js'
 import {layout} from './fixture.js'
 
 const L = layout(), head = [L.robot.seat[0], L.robot.hip + 2.3, L.robot.seat[2]]
@@ -26,4 +26,20 @@ it('keeps the study\'s picture in a 16 by 10 window', () => {
   const h = headline(1.6)
   expect(h.width).toBeCloseTo(10.4, 1)
   expect(h.p[0]).toBeGreaterThan(-2.7); expect(h.p[0]).toBeLessThan(-1.8)
+})
+
+// ---------- when the side bays are open ----------
+const sideLines = L.sockets.filter(s => s.bay !== 'AGENTS').map(s => s.p)
+const whole = (w, h, view = 'wide') => holds(cameraAt(firstScreen(w / h)[view], w / h), sideLines)
+for (const [w, h] of [[1728, 1000], [1920, 1080], [2560, 1080], [3440, 1440]]) it(`every line of the side bays is in the picture in a window of ${w} by ${h}`, () => expect(whole(w, h)).toBe(true))
+for (const [w, h] of [[1440, 900], [1100, 850], [1024, 704], [900, 900], [900, 1600]]) it(`a window of ${w} by ${h} cuts the side bays`, () => expect(whole(w, h)).toBe(false))
+it('the near view cuts the side bays in every window', () => {
+  for (const [w, h] of [[1728, 1000], [2560, 1080], [3440, 1440], [1440, 900], [900, 900]]) expect(whole(w, h, 'near'), `${w} by ${h}`).toBe(false)
+})
+it('holds: a point on the border counts with an edge of 1, and a point behind the camera never counts', () => {
+  const camera = cameraAt(firstScreen(1.6).wide, 1.6), border = new Vector3(.99, 0, .5).unproject(camera).toArray()
+  expect(holds(camera, [border], 1)).toBe(true)
+  expect(holds(camera, [border])).toBe(false)
+  expect(holds(camera, [[0, 3, 40]], 1)).toBe(false)
+  expect(holds(camera, [])).toBe(true)
 })

@@ -7,7 +7,7 @@ import {createInput} from './input.js'
 import {createMaterials, seeded} from './materials.js'
 import {createRobot} from './robot.js'
 import {createStage} from './stage.js'
-import {firstScreen} from './stations.js'
+import {cameraAt, firstScreen, holds} from './stations.js'
 import {createView} from './view.js'
 
 /**
@@ -65,8 +65,15 @@ export async function startLive(canvas, ui, {signal, onSlow, frozen = false} = {
   const stage = createStage(canvas, {onSlow, grain: !frozen})
   let seated = false
   const rig = createRig(stage.camera)
-  const onSeat = () => { seated = !seated; rig.near(seated); ui.seat.textContent = seated ? 'Step back' : 'Sit at the board'; document.body.classList.toggle('near', seated) }
   let onResize = () => {}, input = null
+  // The robot goes to the side bays, and their lines take a click, while every line of them is in the picture:
+  // in the wide view of a window that is wide enough. In the near view and in a narrow window the robot keeps to the centre.
+  const sideLines = layout.sockets.filter(s => s.bay !== 'AGENTS').map(s => s.p)
+  function setSides() {
+    const aspect = stage.camera.aspect, open = !seated && holds(cameraAt(firstScreen(aspect).wide, aspect), sideLines)
+    robot.roam(open); input?.sides(open)
+  }
+  const onSeat = () => { seated = !seated; rig.near(seated); ui.seat.textContent = seated ? 'Step back' : 'Sit at the board'; document.body.classList.toggle('near', seated); setSides() }
   function dispose() {
     stage.dispose(); input?.dispose(); removeEventListener('resize', onResize); ui.seat.removeEventListener('click', onSeat)
     if (seated) onSeat()
@@ -77,10 +84,10 @@ export async function startLive(canvas, ui, {signal, onSlow, frozen = false} = {
     const view = createView({stage, parts, layout, board, robot, materials, cards: ui.cards})
     const tick = (dt, clock) => { robot.step(dt); rig.update(dt); view.update(dt, clock); input?.update() }
     stage.each(tick)
-    if (!frozen) input = createInput({canvas, stage, board, robot, list: ui.list, said: ui.said})
-    onResize = () => { view.resize(); if (!stage.running) { tick(0, stage.clock); stage.render() } }   // the stage has set the new size already
+    if (!frozen) input = createInput({canvas, stage, board, robot, bays: layout.bays, list: ui.list, said: ui.said})
+    onResize = () => { view.resize(); setSides(); if (!stage.running) { tick(0, stage.clock); stage.render() } }   // the stage has set the new size already
     addEventListener('resize', onResize); ui.seat.addEventListener('click', onSeat)
-    stage.size(); view.resize()
+    stage.size(); view.resize(); setSides()
     stage.advance(STILL_AT); live = true
     // The programs are made off the main thread where the browser can. This wait never ends when the browser takes
     // the 3D context away in the middle of it, so it also ends with the signal.
@@ -91,6 +98,8 @@ export async function startLive(canvas, ui, {signal, onSlow, frozen = false} = {
     // for the tests and the stills script
     window.__exchange = {
       board, robot, stage, view, rig, layout, get plugged() { return plugged },
+      /** Whether the side bays are open: the robot goes to them, and their lines take a click. */
+      get sides() { return robot.place.roams },
       /** The frame as a picture of a given size, as a data URL. The stills script draws at twice the size, so that this makes each pixel from four. */
       snapshot(type, quality, width, height) {
         tick(0, stage.clock); stage.render()

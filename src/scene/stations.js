@@ -21,6 +21,15 @@ export function cameraAt(station, aspect, camera = new PerspectiveCamera(30, 1, 
   return camera
 }
 
+/**
+ * Whether every point is inside the picture. `edge` is the limit as a part of the half width and the half height:
+ * 1 is the border of the picture.
+ */
+export function holds(camera, points, edge = .97) {
+  const v = new Vector3()
+  return points.every(p => { v.set(p[0], p[1], p[2]).project(camera); return Math.abs(v.x) <= edge && Math.abs(v.y) <= edge && v.z < 1 })
+}
+
 // the point of the wall that a place on the screen shows (x and y from -1 to 1)
 function onWall(camera, x, y) {
   const far = new Vector3(x, y, .5).unproject(camera), from = camera.position, k = (WALL_Z - from.z) / (far.z - from.z)
