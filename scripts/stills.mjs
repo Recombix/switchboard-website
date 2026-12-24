@@ -4,20 +4,17 @@ import {mkdirSync, writeFileSync} from 'node:fs'
 import {chromium} from '@playwright/test'
 import {preview} from 'vite'
 import {BUDGET} from '../src/scene/contract.js'
+import {PREVIEW, STILLS} from '../src/site/stills.js'
 
 const OUT = 'public/stills'
-const STILLS = [
-  {file: 'first-wide.webp', width: 2880, height: 1800, type: 'image/webp', quality: .8},
-  {file: 'first-tall.webp', width: 1170, height: 2532, type: 'image/webp', quality: .8},
-  {file: 'og.jpg', width: 1200, height: 630, type: 'image/jpeg', quality: .85},
-]
+const PICTURES = [...STILLS.map(still => ({...still, type: 'image/webp', quality: .8})), {...PREVIEW, type: 'image/jpeg', quality: .85}]
 
 const server = await preview({preview: {port: 4178, strictPort: true}, logLevel: 'silent'})
 const browser = await chromium.launch({channel: 'chromium', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist']})
 let failed = false
 try {
   mkdirSync(OUT, {recursive: true})
-  for (const {file, width, height, type, quality} of STILLS) {
+  for (const {file, width, height, type, quality} of PICTURES) {
     // the scene is drawn at twice the still's size, and the still makes each of its pixels from four
     const page = await browser.newPage({viewport: {width, height}, deviceScaleFactor: 2})
     page.on('console', message => { if (['error', 'warning'].includes(message.type()) && !message.text().includes('/stills/')) console.log(`  ${message.type()}: ${message.text()}`) })

@@ -2,6 +2,7 @@
 import {existsSync, readdirSync, readFileSync, statSync} from 'node:fs'
 import {gzipSync} from 'node:zlib'
 import {BUDGET} from '../src/scene/contract.js'
+import {PREVIEW, STILLS} from '../src/site/stills.js'
 
 const DIST = 'dist', errors = []
 const fail = message => errors.push(message)
@@ -21,14 +22,14 @@ if (!scene.length) fail('there is no scene code beside the page\'s own script: t
 if (pageCode > BUDGET.pageCodeGzip) fail(`the page's own script is ${kb(pageCode)} compressed; the limit is ${kb(BUDGET.pageCodeGzip)}. Is the scene imported into it?`)
 if (sceneCode > BUDGET.sceneCodeGzip) fail(`the scene code is ${kb(sceneCode)} compressed; the limit is ${kb(BUDGET.sceneCodeGzip)}`)
 
-// What must arrive before the first still shows: the markup, its styles and the still. A window gets the wide still or the tall one.
+// What must arrive before the first still shows: the markup, its styles and the still. A window gets one still, the one for its shape.
 const before = gzip(`${DIST}/index.html`) + styles.reduce((sum, path) => sum + gzip(DIST + path), 0)
 let first = 0
-for (const still of ['first-wide.webp', 'first-tall.webp', 'og.jpg']) {
-  const path = `${DIST}/stills/${still}`
+for (const {file} of [...STILLS, PREVIEW]) {
+  const path = `${DIST}/stills/${file}`
   if (!existsSync(path)) { fail(`${path} is missing: run \`npm run stills\`, then build again`); continue }
-  if (!html.includes(`/stills/${still}`)) fail(`index.html does not name /stills/${still}`)
-  if (still !== 'og.jpg') first = Math.max(first, before + statSync(path).size)
+  if (!html.includes(`/stills/${file}`)) fail(`index.html does not name /stills/${file}`)
+  if (file !== PREVIEW.file) first = Math.max(first, before + statSync(path).size)
 }
 if (first > BUDGET.firstStillBytes) fail(`the page needs ${kb(first)} before the first still shows; the limit is ${kb(BUDGET.firstStillBytes)}`)
 
@@ -38,4 +39,4 @@ const netlify = existsSync('netlify.toml') ? readFileSync('netlify.toml', 'utf8'
 if (!/from = "\/download"\s+to = "https:\/\/github\.com\/Recombix\/switchboard-releases\/releases\/latest"/.test(netlify)) fail('netlify.toml does not send /download to the latest release')
 
 if (errors.length) { for (const e of errors) console.error(`FAIL ${e}`); process.exit(1) }
-console.log(`build OK: scene code ${kb(sceneCode)}, the page's own script ${kb(pageCode)}, ${kb(first)} before the first still`)
+console.log(`build OK: scene code ${kb(sceneCode)}, the page's own script ${kb(pageCode)}, ${kb(first)} at most before the first still`)

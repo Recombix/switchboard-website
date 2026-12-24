@@ -59,26 +59,26 @@ export function createRobot(board, layout, {random = Math.random} = {}) {
   function begin(arm) {
     const mine = [...board.cords.values()].filter(c => c.bay === 'AGENTS' && c.side === arm.side && c.line)
     if (!mine.length) return
-    let line = arm.waiting
+    let line = arm.waiting, asked = true
     arm.waiting = null
     if (!line || !board.free('AGENTS').includes(line)) {
       const free = board.free('AGENTS').filter(id => sideOf(id) === arm.side && Math.abs(board.lines.get(id).p[0]) < 2.2)
-      line = free[Math.floor(random() * free.length)]
+      line = free[Math.floor(random() * free.length)]; asked = false
     }
     if (!line) return
     const cord = mine[arm.turn = (arm.turn + 1) % mine.length]
     board.reserve(line, cord.id)
-    arm.job = {cord: cord.id, line}; arm.from = arm.hand.slice(); arm.phase = PHASE.REACH; arm.t = 0
+    arm.job = {cord: cord.id, line, asked}; arm.from = arm.hand.slice(); arm.phase = PHASE.REACH; arm.t = 0
   }
 
   // what happens at the moment a phase starts
   function enter(arm) {
-    const {cord, line} = arm.job
+    const {cord, line, asked} = arm.job
     if (arm.phase === PHASE.PULL) { arm.start = seatOf(board.cords.get(cord).line); board.unplug(cord); carried.set(cord, arm.start.slice()) }
     if (arm.phase === PHASE.CARRY) arm.start = carried.get(cord).slice()
     if (arm.phase === PHASE.RETURN) {
       board.plug(cord, line); carried.delete(cord); arm.from = arm.hand.slice()
-      const event = {type: 'plugged', cord, line, side: arm.side, agent: AGENTS[done % AGENTS.length], job: JOBS[done % JOBS.length]}
+      const event = {type: 'plugged', cord, line, side: arm.side, asked, agent: AGENTS[done % AGENTS.length], job: JOBS[done % JOBS.length]}
       done++
       for (const fn of listeners) fn(event)
       if (arm.waiting) finish(arm)                           // a click is waiting: do not go back to rest first
@@ -114,28 +114,46 @@ export function createRobot(board, layout, {random = Math.random} = {}) {
       }
       if (arm.job) move(arm)
     }
-    // the body leans and turns toward the far lines, and the head follows the hand that works
+    // The body leans and turns toward the far lines. The head follows the hand that works; when the visitor asks
+    // for a line, the head turns to that line at once, and stays on it until its plug is in.
     const need = arms.map((a, i) => Math.max(0, len(sub(a.hand, root0(i))) - (R.upper + R.fore - 0.1)))
     const f = 1 - Math.exp(-dt * 5), act = arms.find(a => a.job && a.phase > PHASE.REACH && a.phase < PHASE.RETURN) || arms[0]
+    const want = wanted(), at = want ? board.lines.get(want).p : act.hand, g = want ? 1 - Math.exp(-dt * 9) : f
     body.lean += (clamp(Math.max(...need) * 0.45, 0, 0.2) - body.lean) * f
     body.twist += (clamp((need[1] - need[0]) * 0.7, -0.32, 0.32) - body.twist) * f
-    body.yaw += (clamp(-act.hand[0] * 0.34, -0.6, 0.6) - body.twist - body.yaw) * f
-    body.pitch += (clamp((act.hand[1] - 2.5) * 0.28, -0.2, 0.3) + body.lean - body.pitch) * f
+    body.yaw += (headYaw(at) - body.twist - body.yaw) * g
+    body.pitch += (headPitch(at) + body.lean - body.pitch) * g
+  }
+
+  // where the head must turn to look at a point of the board
+  const headYaw = p => clamp(-p[0] * 0.34, -0.6, 0.6), headPitch = p => clamp((p[1] - 2.5) * 0.28, -0.2, 0.3)
+
+  /** The line that the visitor asked for and that has no plug yet. A line that waits for a push to end is not looked at before the push ends. */
+  function wanted() {
+    for (const arm of arms) {
+      if (arm.job?.asked && arm.phase < PHASE.RETURN) return arm.job.line
+      if (arm.waiting && !arm.job) return arm.waiting
+    }
+    return null
   }
 
   /**
    * Asks for a line. The arm on the line's side takes it: the left arm when x is below 0, else the right.
+   * Only the latest line that was asked for counts: a line that still waits on the other arm is dropped, and a cord
+   * that is on its way to an earlier line goes in there as one of the robot's own.
    * Returns false when the line cannot take a cord.
    */
   function send(lineId) {
     const line = board.lines.get(lineId)
     if (!line || line.bay !== 'AGENTS' || line.cord) return false
-    const arm = arms[line.p[0] < 0 ? 0 : 1]
-    if (arm.job && arm.job.line === lineId) return true
-    if (line.reservedBy) return false
+    const arm = arms[line.p[0] < 0 ? 0 : 1], other = arms[1 - arm.index]
+    if (line.reservedBy && arm.job?.line !== lineId) return false
+    other.waiting = null
+    if (other.job) other.job.asked = false
+    if (arm.job && arm.job.line === lineId) { arm.job.asked = true; arm.waiting = null; return true }
     if (!arm.job || arm.phase === PHASE.PUSH) { arm.waiting = lineId; arm.delay = 0; return true }   // only the latest click waits
     if (arm.phase === PHASE.RETURN) { arm.waiting = lineId; finish(arm); return true }
-    board.release(arm.job.line); board.reserve(lineId, arm.job.cord); arm.job.line = lineId
+    board.release(arm.job.line); board.reserve(lineId, arm.job.cord); arm.job.line = lineId; arm.job.asked = true; arm.waiting = null
     if (arm.phase === PHASE.CARRY) { arm.start = carried.get(arm.job.cord).slice(); arm.t = 0 }
     return true
   }
@@ -158,7 +176,7 @@ export function createRobot(board, layout, {random = Math.random} = {}) {
     }
   }
 
-  return {arms, send, step, pose, on: fn => { listeners.push(fn) }}
+  return {arms, send, step, pose, on: fn => { listeners.push(fn) }, /** The line that the head is turned to because the visitor asked for it, or null. */ get wanted() { return wanted() }}
 }
 
 function rotate(q, v) {

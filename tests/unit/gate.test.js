@@ -1,5 +1,5 @@
 import {expect, it} from 'vitest'
-import {canRunLive, isSlow} from '../../src/site/gate-rules.js'
+import {canRunLive, createJudge, isSlow, within} from '../../src/site/gate-rules.js'
 
 const able = {webgl2: true, finePointer: true, hover: true, width: 1440, reducedMotion: false, saveData: false}
 
@@ -13,6 +13,73 @@ it('shows the stills with reduced motion, and offers Play', () => expect(canRunL
 it('offers no Play with reduced motion on a device that cannot run the scene', () => expect(canRunLive({...able, reducedMotion: true, webgl2: false})).toEqual({live: false, play: false}))
 
 const frames = (seconds, fps) => Array(Math.round(seconds * fps)).fill(1 / fps)
-it('is slow under 30 frames per second for two seconds', () => expect(isSlow(frames(2, 29))).toBe(true))
+it('is slow at 27 frames per second for two seconds', () => expect(isSlow(frames(2, 27))).toBe(true))
 it('is not slow at 31 frames per second', () => expect(isSlow(frames(2, 31))).toBe(false))
 it('does not judge less than two seconds', () => expect(isSlow(frames(1, 10))).toBe(false))
+it('is not slow when a browser that holds itself to 30 frames per second has a late frame', () => expect(isSlow([...frames(1.9, 30), 2 / 30])).toBe(false))
+
+// ---------- the judge ----------
+/** Runs a judge for a number of seconds. `cost(quality)` is the seconds that a frame takes at that quality. Returns what the judge said, in order. */
+function watch(judge, seconds, cost) {
+  const said = []
+  for (let t = 0; t < seconds;) { const dt = cost(judge.quality, t); t += dt; const verdict = judge.frame(dt); if (verdict) said.push(verdict) }
+  return said
+}
+// a screen draws 60 frames per second at most, and a frame that is not ready waits for the next one
+const onScreen = seconds => Math.max(1, Math.ceil(seconds * 60 - 1e-6)) / 60
+
+it('says nothing to a device that draws 60 frames per second', () => {
+  expect(watch(createJudge(), 20, () => 1 / 60)).toEqual([])
+})
+it('takes one quality step from a device that it helps, and stays there', () => {
+  const judge = createJudge()
+  expect(watch(judge, 20, quality => onScreen(quality === 0 ? .02 : .012))).toEqual([{quality: 1}])
+  expect(judge.quality).toBe(1)
+})
+it('goes to the lowest step when the middle one is not enough, and stays live when the lowest is', () => {
+  expect(watch(createJudge(), 20, quality => onScreen([.025, .018, .012][quality]))).toEqual([{quality: 1}, {quality: 2}])
+})
+it('sends a device back to the stills when it is under 30 frames per second at the lowest step', () => {
+  expect(watch(createJudge(), 9, quality => [.08, .06, .045][quality])).toEqual([{quality: 1}, {quality: 2}, 'slow'])   // the page takes the scene away at the first 'slow'
+})
+it('gives the first quality back to a browser that holds itself to 30 frames per second, and keeps it live', () => {
+  const judge = createJudge()
+  // one frame in 40 is late, as on a laptop that does other work
+  let n = 0
+  expect(watch(judge, 60, () => ++n % 40 ? 1 / 30 : 2 / 30)).toEqual([{quality: 1}, {quality: 2}, {quality: 0}])
+  expect(judge.quality).toBe(0)
+})
+it('still sends a browser that holds its rate back to the stills when it falls well under 30', () => {
+  const judge = createJudge()
+  expect(watch(judge, 20, () => 1 / 30)).toEqual([{quality: 1}, {quality: 2}, {quality: 0}])
+  expect(watch(judge, 10, () => 1 / 20)[0]).toBe('slow')
+})
+it('skips the middle step on a screen where it changes nothing', () => {
+  expect(watch(createJudge({steps: [0, 2]}), 20, quality => onScreen(quality === 0 ? .02 : .012))).toEqual([{quality: 2}])
+})
+it('does not count one long frame', () => {
+  let n = 0
+  expect(watch(createJudge(), 20, () => ++n === 300 ? .9 : 1 / 60)).toEqual([])
+})
+it('is slow at once after three long frames in a row, which the count of frames per second never sees', () => {
+  expect(watch(createJudge(), 2.5, () => .7)).toEqual(['slow'])
+})
+it('does not judge the first frames after a start or a pause', () => {
+  const judge = createJudge()
+  expect(watch(judge, 3.2, () => 1 / 20)).toEqual([])            // 1.5 seconds to warm up, and no whole window of 2 seconds yet
+  judge.rest()
+  expect(watch(judge, 3.2, () => 1 / 20)).toEqual([])
+  expect(watch(judge, .5, () => 1 / 20)).toEqual([{quality: 1}])
+})
+
+// ---------- a wait that the signal can end ----------
+it('gives the promise\'s value when the signal stays quiet', async () => {
+  expect(await within(Promise.resolve(7), new AbortController().signal)).toBe(7)
+  expect(await within(Promise.resolve(7))).toBe(7)
+})
+it('fails with the signal\'s reason when the promise never ends', async () => {
+  const stop = new AbortController(), wait = within(new Promise(() => {}), stop.signal)
+  stop.abort(new Error('too long'))
+  await expect(wait).rejects.toThrow('too long')
+  await expect(within(new Promise(() => {}), stop.signal)).rejects.toThrow('too long')
+})

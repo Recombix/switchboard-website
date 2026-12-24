@@ -1,5 +1,6 @@
 // Starts the live scene: loads the models, makes the board, the robot, the stage and the view, and runs the frame loop.
 import {MathUtils, Vector3} from 'three'
+import {within} from '../site/gate-rules.js'
 import {loadModels} from './assets.js'
 import {createBoard} from './board.js'
 import {createInput} from './input.js'
@@ -45,7 +46,9 @@ function createRig(camera) {
  */
 export async function startLive(canvas, ui, {signal, onSlow, frozen = false} = {}) {
   const materials = createMaterials()
-  const [{parts, layout}] = await Promise.all([loadModels(materials, {signal}), document.fonts.load('900 100px Overpass'), document.fonts.load('800 40px Overpass')])
+  // a font that does not arrive is not a reason to stay on the still: the lettering is then drawn in the system font
+  const font = face => document.fonts.load(face).catch(() => {})
+  const [{parts, layout}] = await Promise.all([loadModels(materials, {signal}), font('900 100px Overpass'), font('800 40px Overpass')])
   signal?.throwIfAborted()
 
   // the same start on every visit, and then chance
@@ -81,7 +84,9 @@ export async function startLive(canvas, ui, {signal, onSlow, frozen = false} = {
     addEventListener('resize', onResize); ui.seat.addEventListener('click', onSeat)
     stage.size(); view.resize()
     stage.advance(STILL_AT); live = true
-    await stage.renderer.compileAsync(stage.scene, stage.camera)       // the programs are made off the main thread where the browser can
+    // The programs are made off the main thread where the browser can. This wait never ends when the browser takes
+    // the 3D context away in the middle of it, so it also ends with the signal.
+    await within(stage.renderer.compileAsync(stage.scene, stage.camera), signal)
     signal?.throwIfAborted()
     stage.render()
     if (!frozen) stage.start()

@@ -20,26 +20,15 @@ export function createInput({canvas, stage, board, robot, rig, list, said}) {
   const ray = new Raycaster(), at = new Vector2(), hit = new Vector3(), v = new Vector3()
   const agents = [...board.lines.values()].filter(l => l.bay === 'AGENTS')
   const panel = new Plane(new Vector3(0, 0, 1), -agents[0].p[2])
-  const number = line => Number(line.id.slice(-2)), side = line => line.p[0] < 0 ? 0 : 1
+  const number = line => Number(line.id.slice(-2))
   let disposed = false, timer = 0
 
   // ---------- what the page says ----------
   function say(text) { said.textContent = ''; clearTimeout(timer); timer = setTimeout(() => { said.textContent = text }, 60) }   // the same words twice are said twice
   // The robot plugs a cord in every second or two. The page says only the plugs that the visitor asked for,
-  // so that a screen reader is not talked over without end.
-  const asked = [null, null]
-  function ask(line) {
-    if (!robot.send(line.id)) return false
-    asked[side(line)] = line.id
-    return true
-  }
-  robot.on(event => {
-    if (disposed || event.type !== 'plugged') return
-    const line = board.lines.get(event.line)
-    if (asked[side(line)] !== line.id) return
-    asked[side(line)] = null
-    say(`${event.agent} started ${event.job} on line ${number(line)}`)
-  })
+  // so that a screen reader is not talked over without end. The robot marks those plugs.
+  const ask = line => robot.send(line.id)
+  robot.on(event => { if (!disposed && event.type === 'plugged' && event.asked) say(`${event.agent} started ${event.job} on line ${number(board.lines.get(event.line))}`) })
 
   // ---------- the pointer ----------
   /** The free line of the AGENTS bay under the pointer, if there is one. */
@@ -80,8 +69,11 @@ export function createInput({canvas, stage, board, robot, rig, list, said}) {
     }
     list.append(row)
   }
-  let current = buttons.get(place.get(`${rows - 1},0`).id); current.tabIndex = 0
-  function focusOn(line) { current.tabIndex = -1; current = buttons.get(line.id); current.tabIndex = 0; current.focus() }
+  // Tab stops at one line. Until the keyboard has been in the grid, that is the first free line, top row first.
+  const firstFree = () => [...buttons.keys()].map(id => board.lines.get(id)).find(l => !l.cord && !l.reservedBy) ?? place.get(`${rows - 1},0`)
+  let current = buttons.get(firstFree().id), visited = false; current.tabIndex = 0
+  function stopAt(line) { current.tabIndex = -1; current = buttons.get(line.id); current.tabIndex = 0 }
+  function focusOn(line) { stopAt(line); current.focus() }
   const lineOf = event => board.lines.get(event.target.dataset?.line)
   const onKey = event => {
     const line = lineOf(event), step = STEPS[event.key]
@@ -91,9 +83,13 @@ export function createInput({canvas, stage, board, robot, rig, list, said}) {
     if (to) focusOn(to)
   }
   const onPress = event => { const line = lineOf(event); if (line && !ask(line)) say(`Line ${number(line)} is in use`) }
-  const onFocus = event => { const line = lineOf(event); if (line && buttons.get(line.id) !== current) { current.tabIndex = -1; current = buttons.get(line.id); current.tabIndex = 0 } }
+  const onFocus = event => { const line = lineOf(event); visited = true; if (line && buttons.get(line.id) !== current) stopAt(line) }
   list.addEventListener('keydown', onKey); list.addEventListener('click', onPress); list.addEventListener('focusin', onFocus)
-  board.on(event => { if (!disposed && buttons.has(event.line)) refresh(board.lines.get(event.line)) })
+  board.on(event => {
+    if (disposed || !buttons.has(event.line)) return
+    refresh(board.lines.get(event.line))
+    if (!visited && board.lines.get(current.dataset.line).cord) stopAt(firstFree())
+  })
 
   return {
     /** Call once a frame: keeps the label and the ring of the focused line on its socket. */

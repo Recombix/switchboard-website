@@ -92,3 +92,103 @@ it('runs for ten minutes with every cord seated or in a hand, and no line left r
   expect(reserved).toBe(r.arms.filter(a => a.job).length)
 })
 it('phases last 2.49 seconds in all', () => expect(DUR.reduce((a, x) => a + x)).toBeCloseTo(2.49))
+
+// ---------- the turn to a line that was asked for ----------
+const yawTo = (b, line) => Math.max(-.6, Math.min(.6, -b.lines.get(line).p[0] * .34))
+/** A free line on the arm's side whose direction is far from where the head looks now. */
+const farLine = (b, r, side) => freeOn(b, side).map(id => ({id, gap: Math.abs(yawTo(b, id) - r.pose().twist - r.pose().head.yaw)})).sort((x, y) => y.gap - x.gap)[0]
+const tenth = r => { for (let i = 0; i < 6; i++) r.step(1 / 60) }
+
+for (const p of ['REACH', 'PULL', 'CARRY', 'RETURN']) it(`the head turns to the line within 0.1 seconds of a click during ${p}`, () => {
+  const {b, r} = make(), arm = r.arms[1]
+  runTo(r, arm, PHASE[p])
+  const {id, gap} = farLine(b, r, 1), before = r.pose().head.yaw
+  expect(gap, 'the test needs a line that is not where the head looks already').toBeGreaterThan(.1)
+  expect(r.send(id)).toBe(true)
+  expect(r.wanted).toBe(id)
+  tenth(r)
+  const want = yawTo(b, id) - r.pose().twist
+  expect((r.pose().head.yaw - before) / (want - before), 'the part of the turn that is done').toBeGreaterThan(.4)
+})
+it('the head turns to the line within 0.1 seconds of a click while the arm rests', () => {
+  const l = layout(), b = createBoard(l), r = createRobot(b, l, {random: () => 0.5})      // no cord is in the bay, so the arms have no work
+  for (let i = 0; i < 120; i++) r.step(1 / 60)
+  const id = b.free('AGENTS').find(id => sideOf(b, id) === 1 && Math.abs(yawTo(b, id)) > .3), before = r.pose().head.yaw
+  expect(r.send(id)).toBe(true)
+  tenth(r)
+  expect((r.pose().head.yaw - before) / (yawTo(b, id) - r.pose().twist - before)).toBeGreaterThan(.4)
+})
+it('a click during the push is not looked at before the push ends', () => {
+  const {b, r} = make(), arm = r.arms[1]
+  runTo(r, arm, PHASE.PUSH)
+  const line = freeOn(b, 1).at(-1)
+  expect(r.send(line)).toBe(true)
+  expect(r.wanted, 'the robot finishes the push first').toBe(null)
+  for (let i = 0; i < 2000 && arm.phase === PHASE.PUSH; i++) r.step(1 / 120)
+  r.step(1 / 120)
+  expect(r.wanted).toBe(line)
+})
+it('the head stays on the line until its plug is in, and then follows the hands again', () => {
+  const {b, r} = make(), arm = r.arms[1]
+  runTo(r, arm, PHASE.REACH)
+  const line = freeOn(b, 1).at(-1)
+  r.send(line)
+  while (!b.lines.get(line).cord) { expect(r.wanted).toBe(line); r.step(1 / 120) }
+  expect(r.wanted).toBe(null)
+})
+
+// ---------- which plugs were asked for ----------
+const plugs = r => { const all = []; r.on(e => { if (e.type === 'plugged') all.push(e) }); return all }
+it('marks the plug of a click, and not the plugs that the robot makes by itself', () => {
+  const {b, r} = make(), all = plugs(r)
+  for (let i = 0; i < 600; i++) r.step(1 / 60)
+  expect(all.length).toBeGreaterThan(3)
+  expect(all.every(e => e.asked === false), 'ten seconds with no click').toBe(true)
+  const line = freeOn(b, 1).at(-1)
+  r.send(line); until(r, line)
+  expect(all.find(e => e.line === line).asked).toBe(true)
+})
+it('marks both plugs when a second click arrives during the push of the first', () => {
+  const {b, r} = make(), all = plugs(r), arm = r.arms[1]
+  runTo(r, arm, PHASE.CARRY)
+  const first = freeOn(b, 1).at(-1)
+  r.send(first); runTo(r, arm, PHASE.PUSH)
+  const second = freeOn(b, 1).at(-1)
+  expect(second).not.toBe(first)
+  r.send(second); until(r, second)
+  expect(all.filter(e => e.asked).map(e => e.line)).toEqual([first, second])
+})
+it('marks the plug when the click is on the line that the arm was going to already', () => {
+  const {r} = make(), all = plugs(r), arm = r.arms[1]
+  runTo(r, arm, PHASE.CARRY)
+  const line = arm.job.line
+  expect(r.send(line)).toBe(true)
+  until(r, line)
+  expect(all.find(e => e.line === line).asked).toBe(true)
+})
+it('only the latest click counts: a click on the other side replaces one that waits', () => {
+  const {b, r} = make(), all = plugs(r), [left, right] = r.arms
+  runTo(r, left, PHASE.PUSH)
+  const waits = freeOn(b, -1).at(-1)
+  expect(r.send(waits)).toBe(true)
+  expect(left.waiting).toBe(waits)
+  const latest = freeOn(b, 1).at(-1)
+  expect(r.send(latest)).toBe(true)
+  expect(left.waiting, 'the click that waited is replaced').toBe(null)
+  until(r, latest)
+  for (let i = 0; i < 240; i++) r.step(1 / 60)
+  expect(all.filter(e => e.asked).map(e => e.line)).toEqual([latest])
+})
+it('only the latest click counts: a cord on its way to an earlier click goes in as one of the robot\'s own', () => {
+  const {b, r} = make(), all = plugs(r), [left, right] = r.arms
+  runTo(r, left, PHASE.CARRY)
+  const earlier = freeOn(b, -1).at(-1)
+  r.send(earlier)
+  const latest = freeOn(b, 1).at(-1)
+  r.send(latest)
+  expect(r.wanted, 'the head is on the latest line').toBe(latest)
+  until(r, latest)
+  for (let i = 0; i < 240; i++) r.step(1 / 60)
+  expect(b.lines.get(earlier).cord, 'the hand does not turn away from the earlier line').not.toBe(null)
+  expect(all.filter(e => e.asked).map(e => e.line)).toEqual([latest])
+})

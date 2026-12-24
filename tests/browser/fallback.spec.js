@@ -47,9 +47,24 @@ test.describe('a window under 900 pixels wide', () => {
     await expectStill(page)
     await expect(page.locator('#play')).toBeHidden()
     expect(sceneCode(asked)).toEqual([])
-    expect(asked).toContain('/stills/first-tall.webp')                 // it is taller than it is wide
-    expect(asked).not.toContain('/stills/first-wide.webp')
+    expect(asked.filter(path => path.startsWith('/stills/')), 'it gets one still, the one for its shape').toEqual(['/stills/first-square.webp'])
     expect(said).toEqual([])
+  })
+})
+
+// one still for each range of window shapes: a phone, a phone with the browser's bars, a tablet each way, two laptops and a very wide screen
+for (const [width, height, still] of [
+  [393, 852, 'first-phone.webp'], [390, 664, 'first-tall.webp'], [768, 954, 'first-square.webp'], [1024, 704, 'first-wide.webp'],
+  [1100, 850, 'first-landscape.webp'], [1440, 790, 'first-wide.webp'], [2560, 900, 'first-wide.webp'],
+]) test.describe(`a window of ${width} by ${height}`, () => {
+  test.use({viewport: {width, height}, reducedMotion: 'reduce'})        // reduced motion, so that the still stays on the screen
+  test(`gets ${still}, and no other still`, async ({page}) => {
+    const {asked} = await open(page)
+    await page.waitForLoadState('networkidle')
+    await expectStill(page)
+    expect(asked.filter(path => path.startsWith('/stills/'))).toEqual([`/stills/${still}`])
+    const shown = await page.locator('#still img').evaluate(img => ({fit: getComputedStyle(img).objectFit, at: getComputedStyle(img).objectPosition, box: [img.clientWidth, img.clientHeight]}))
+    expect(shown, 'it covers the first screen and is held at the top').toEqual({fit: 'cover', at: expect.stringMatching(/^50% 0(px|%)$/), box: [width, height]})
   })
 })
 
@@ -64,11 +79,16 @@ test.describe('a browser with JavaScript off', () => {
   })
 })
 
-test('a wide window asks for the wide still', async ({page}) => {
+test('the still comes first: the scene\'s code and models are asked for when the still has arrived', async ({page}) => {
+  // the still arrives late here, so that a scene that does not wait for it would be asked for long before
+  const at = {}
+  await page.route('**/stills/**', async route => { await new Promise(done => setTimeout(done, 800)); at.still = Date.now(); await route.continue() })
+  page.on('request', r => { const path = new URL(r.url()).pathname; if (/\/assets\/main-.*\.js$/.test(path) || path.startsWith('/models/')) at.scene ??= Date.now() })
   const {asked} = await open(page)
   await live(page)
-  expect(asked).toContain('/stills/first-wide.webp')
-  expect(asked).not.toContain('/stills/first-tall.webp')
+  expect(asked.filter(path => path.startsWith('/stills/'))).toEqual(['/stills/first-wide.webp'])
+  expect(sceneCode(asked).length).toBeGreaterThan(3)
+  expect(at.scene, 'the first address of the scene is asked for after the still').toBeGreaterThanOrEqual(at.still)
 })
 
 test('a model that does not load leaves the still', async ({page}) => {
@@ -130,4 +150,38 @@ test('Sit at the board moves the camera in, and Step back moves it out', async (
   await page.click('#seat')
   await expect(page.locator('#seat')).toHaveText('Sit at the board')
   await page.waitForFunction(far => window.__exchange.stage.camera.position.z > far - .5, far, {timeout: 5000})
+})
+
+test.describe('a visitor who asked for reduced motion, when the first Play fails', () => {
+  test.use({reducedMotion: 'reduce'})
+  test('keeps the Play button, and the second Play starts the scene', async ({page}) => {
+    let fail = true
+    await page.route('**/models/robot.glb.gz', route => fail ? route.fulfill({status: 404, body: 'not found'}) : route.continue())
+    const {said} = await open(page)
+    await page.click('#play')
+    await expect.poll(() => said.some(line => line.includes('The live scene did not start')), {timeout: 10000}).toBe(true)
+    await expectStill(page)
+    await expect(page.locator('#play')).toBeVisible()
+    fail = false
+    await page.click('#play')
+    await live(page)
+    await expect(page.locator('#pause')).toBeVisible()
+  })
+})
+
+test('a scene that was paused when the browser took the 3D context away comes back paused', async ({page}) => {
+  await open(page)
+  await live(page)
+  await page.click('#pause')
+  await page.evaluate(() => { window.__lose = window.__exchange.stage.renderer.getContext().getExtension('WEBGL_lose_context'); window.__lose.loseContext() })
+  await page.waitForFunction(() => document.getElementById('scene').hidden, null, {timeout: 3000})
+  await page.evaluate(() => window.__lose.restoreContext())
+  await live(page)
+  await expect(page.locator('#play')).toBeVisible()
+  await expect(page.locator('#pause')).toBeHidden()
+  const frames = await page.evaluate(() => window.__exchange.stage.frames)
+  await page.waitForTimeout(500)
+  expect(await page.evaluate(() => window.__exchange.stage.frames), 'it does not run until the visitor presses Play').toBe(frames)
+  await page.click('#play')
+  await page.waitForFunction(n => window.__exchange.stage.frames > n + 10, frames, {timeout: 3000})
 })

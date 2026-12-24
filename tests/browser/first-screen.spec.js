@@ -62,27 +62,39 @@ async function pointAtFreeLine(page, n) {
 test('a click on a free line of the AGENTS bay puts a cord in it, inside the time limits', async ({page}) => {
   const said = await open(page)
   await live(page)
-  const times = []
+  const times = [], turns = []
   for (let n = 0; n < 5; n++) {
     const {id, p} = await pointAtFreeLine(page, n)
     await expect(page.locator('#scene')).toHaveCSS('cursor', 'pointer')
+    // The times are taken inside the page, from the click itself. The turn is the robot's head: the moment at which it
+    // has gone a quarter of the way from where it looked to the clicked line.
     await page.evaluate(id => {
       const x = window.__exchange, line = x.board.lines.get(id), arm = x.robot.arms[line.p[0] < 0 ? 0 : 1], probe = x.probe = {id}
+      const way = () => Math.max(-.6, Math.min(.6, -line.p[0] * .34)) - x.robot.pose().twist
       document.getElementById('scene').addEventListener('click', () => {
-        const t0 = performance.now()
-        setTimeout(() => { probe.turned = arm.job?.line === id || arm.waiting === id || line.cord !== null }, 100)
-        const poll = () => { if (line.cord) probe.plugged = performance.now() - t0; else requestAnimationFrame(poll) }
+        const t0 = performance.now(), from = x.robot.pose().head.yaw
+        probe.gap = Math.abs(way() - from)
+        probe.push = arm.job && arm.phase === 3 ? (.2 - arm.t) * 1000 : 0        // the robot finishes a push first: the one exception
+        const poll = () => {
+          const now = performance.now() - t0
+          if (probe.turned === undefined && (x.robot.pose().head.yaw - from) / (way() - from) >= .25) probe.turned = now
+          if (line.cord) probe.plugged = now; else requestAnimationFrame(poll)
+        }
         poll()
       }, {once: true, capture: true})
     }, id)
     await page.mouse.click(p.x, p.y)
     await page.waitForFunction(() => window.__exchange.probe.plugged !== undefined, null, {timeout: 5000})
     const probe = await page.evaluate(() => window.__exchange.probe)
-    expect(probe.turned, `the robot is on its way to ${id} within 0.1 seconds`).toBe(true)
     expect(probe.plugged, `the cord is in ${id} within 2 seconds`).toBeLessThanOrEqual(2000)
     times.push(Math.round(probe.plugged))
+    if (probe.gap < .08) continue                                              // the head looked at this line already
+    expect(probe.turned, `the robot's head turns to ${id}`).toBeDefined()
+    expect(probe.turned - probe.push, `the robot turns to ${id} within 0.1 seconds`).toBeLessThanOrEqual(100)
+    turns.push(Math.round(probe.turned - probe.push))
   }
-  console.log('click to plug, in ms:', times.join(', '))
+  console.log('click to plug, in ms:', times.join(', '), '| click to a quarter of the head\'s turn, in ms:', turns.join(', '))
+  expect(turns.length, 'the head had to turn for most of the clicks').toBeGreaterThanOrEqual(3)
   expect(said).toEqual([])
 })
 
@@ -101,8 +113,17 @@ test('the keyboard reaches the lines, moves between them and plugs a cord in', a
   const said = await open(page)
   await live(page)
   const focused = () => page.evaluate(() => document.activeElement?.dataset?.line ?? document.activeElement?.id ?? '')
+  await expect(page.locator('#keys')).toBeHidden()
   await page.keyboard.press('Tab')
-  expect(await focused(), 'Tab goes to a line first, after the headline').toBe('AGENTS-45')
+  const first = await page.evaluate(() => ({line: document.activeElement?.dataset?.line, taken: document.activeElement?.getAttribute('aria-disabled'), described: document.getElementById('lines').getAttribute('aria-describedby')}))
+  expect(first.line, 'Tab goes to a line first, after the headline').toMatch(/^AGENTS-\d\d$/)
+  expect(first.taken, 'and that line is free').toBe('false')
+  await expect(page.locator('#keys'), 'the page says what the keys do while a line has the focus').toBeVisible()
+  await expect(page.locator('#keys')).toHaveText('Arrow keys move along the lines. Enter plugs a cord in.')
+  expect(first.described, 'and a screen reader hears it with the grid').toBe('keys')
+  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowUp')
+  await page.keyboard.press('Home')
+  expect(await focused(), 'the top row, at its left end').toBe('AGENTS-45')
   await page.keyboard.press('ArrowRight')
   expect(await focused()).toBe('AGENTS-46')
   await page.keyboard.press('ArrowDown')
@@ -133,6 +154,14 @@ test('the keyboard reaches the lines, moves between them and plugs a cord in', a
   await expect(page.locator('#said')).toHaveText(`Line ${n} is in use`)
   await page.keyboard.press('Tab')
   expect(await focused(), 'the next Tab leaves the lines').toBe('pause')
+  await expect(page.locator('#keys')).toBeHidden()
+  // Pause and Play take each other's place, and the keyboard keeps its place with them
+  await page.keyboard.press('Enter')
+  await expect(page.locator('#play')).toBeVisible()
+  expect(await focused(), 'the focus goes from Pause to Play').toBe('play')
+  await page.keyboard.press('Enter')
+  await expect(page.locator('#pause')).toBeVisible()
+  expect(await focused(), 'and from Play back to Pause').toBe('pause')
   expect(said).toEqual([])
 })
 
@@ -142,4 +171,79 @@ test('the page says only the plugs that the visitor asked for', async ({page}) =
   const before = await page.evaluate(() => window.__exchange.plugged)
   await page.waitForFunction(n => window.__exchange.plugged >= n + 2, before, {timeout: 8000})
   await expect(page.locator('#said')).toHaveText('')
+})
+
+test('the page says both plugs when a second line is asked for while the first is pushed in', async ({page}) => {
+  await open(page)
+  await live(page)
+  // wait for the right arm to carry a cord, ask for a line, and ask for another one at the moment the push starts
+  const asked = await page.evaluate(() => new Promise(done => {
+    const x = window.__exchange, arm = x.robot.arms[1], said = document.getElementById('said'), heard = []
+    new MutationObserver(() => { if (said.textContent) heard.push(said.textContent) }).observe(said, {childList: true, characterData: true, subtree: true})
+    const free = () => x.board.free('AGENTS').filter(id => x.board.lines.get(id).p[0] > 0)
+    let first, second
+    const frame = () => {
+      if (!first && arm.job && arm.phase === 2) { first = free().at(-1); x.robot.send(first) }
+      else if (first && !second && arm.job?.line === first && arm.phase === 3) { second = free().at(-1); x.robot.send(second) }
+      else if (second && x.board.lines.get(second).cord) return setTimeout(() => done({first, second, heard}), 300)
+      requestAnimationFrame(frame)
+    }
+    frame()
+  }))
+  const line = id => Number(id.slice(-2))
+  expect(asked.heard.map(text => Number(text.match(/on line (\d+)$/)[1]))).toEqual([line(asked.first), line(asked.second)])
+})
+
+test('a page that loads in a tab that is not in view starts when the tab is shown, and stops when it is hidden', async ({page}) => {
+  await page.addInitScript(() => {
+    let hidden = true
+    Object.defineProperty(Document.prototype, 'hidden', {configurable: true, get: () => hidden})
+    Object.defineProperty(Document.prototype, 'visibilityState', {configurable: true, get: () => hidden ? 'hidden' : 'visible'})
+    window.__tab = show => { hidden = !show; document.dispatchEvent(new Event('visibilitychange')) }
+  })
+  const said = await open(page)
+  await live(page)
+  const frames = () => page.evaluate(() => window.__exchange.stage.frames)
+  await page.waitForTimeout(500)
+  expect(await frames(), 'no frame runs while the tab is not in view').toBe(0)
+  await page.evaluate(() => window.__tab(true))
+  await page.waitForFunction(() => window.__exchange.stage.frames > 20, null, {timeout: 3000})
+  // and the scene takes clicks: the robot works
+  const plugged = await page.evaluate(() => window.__exchange.plugged)
+  await page.waitForFunction(n => window.__exchange.plugged > n, plugged, {timeout: 5000})
+  await page.evaluate(() => window.__tab(false))
+  const then = await frames()
+  await page.waitForTimeout(400)
+  expect(await frames(), 'the loop stops when the tab is hidden').toBe(then)
+  // a visitor who paused keeps the pause when the tab comes back
+  await page.evaluate(() => window.__tab(true))
+  await page.waitForFunction(n => window.__exchange.stage.frames > n + 5, then, {timeout: 3000})
+  await page.click('#pause')
+  const paused = await frames()
+  await page.evaluate(() => { window.__tab(false); window.__tab(true) })
+  await page.waitForTimeout(400)
+  expect(await frames(), 'a hidden tab that is shown again does not end a pause').toBe(paused)
+  expect(said).toEqual([])
+})
+
+test('the scene follows the window when its shape changes', async ({page}) => {
+  const said = await open(page)
+  await live(page)
+  const camera = () => page.evaluate(() => { const {camera, renderer} = window.__exchange.stage; return {fov: camera.fov, aspect: Math.round(camera.aspect * 100) / 100, width: renderer.domElement.width, height: renderer.domElement.height} })
+  expect(await camera()).toEqual({fov: 30, aspect: 1.6, width: 1440, height: 900})
+  await page.setViewportSize({width: 1000, height: 1000})
+  await page.waitForFunction(() => window.__exchange.stage.camera.fov === 46, null, {timeout: 3000})
+  expect(await camera(), 'a window that is not wide gets the tall camera').toEqual({fov: 46, aspect: 1, width: 1000, height: 1000})
+  await page.setViewportSize({width: 1440, height: 900})
+  await page.waitForFunction(() => window.__exchange.stage.camera.fov === 30, null, {timeout: 3000})
+  expect(await camera()).toEqual({fov: 30, aspect: 1.6, width: 1440, height: 900})
+  expect(said).toEqual([])
+})
+
+test('the scene starts when the fonts do not arrive', async ({page}) => {
+  await page.route(/\.woff2?$/, route => route.abort())
+  await open(page)
+  await live(page)
+  await expect(page.locator('#pause')).toBeVisible()
+  expect(await page.evaluate(() => document.fonts.check('900 100px Overpass')), 'the test took the font away').toBe(false)
 })

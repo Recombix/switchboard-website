@@ -4,11 +4,10 @@ import {EffectComposer} from 'three/examples/jsm/postprocessing/EffectComposer.j
 import {RenderPass} from 'three/examples/jsm/postprocessing/RenderPass.js'
 import {OutputPass} from 'three/examples/jsm/postprocessing/OutputPass.js'
 import {SMAAPass} from 'three/examples/jsm/postprocessing/SMAAPass.js'
-import {isSlow} from '../site/gate-rules.js'
+import {createJudge} from '../site/gate-rules.js'
 import {createBloom} from './bloom.js'
 
 const V = (x, y, z) => new T.Vector3(x, y, z)
-const WINDOW = 2, STEP_DOWN_FPS = 45, WARM_UP = 1.5          // seconds of frames that are judged; the rate that costs a quality step
 
 // what the shiny parts reflect: a dark room, the yellow paper, and five soft lights
 function studio() {
@@ -30,7 +29,7 @@ function studio() {
 
 /**
  * @param {HTMLCanvasElement} canvas
- * @param {{onSlow?: () => void}} [options] onSlow is called when the device cannot hold 30 frames per second at the lowest quality
+ * @param {{onSlow?: () => void}} [options] onSlow is called when the device is too slow for the scene at its lowest quality
  */
 export function createStage(canvas, {onSlow = () => {}} = {}) {
   const renderer = new T.WebGLRenderer({canvas, antialias: false, powerPreference: 'high-performance'})
@@ -56,43 +55,45 @@ export function createStage(canvas, {onSlow = () => {}} = {}) {
   const composer = new EffectComposer(renderer)
   composer.addPass(new RenderPass(scene, camera)); composer.addPass(createBloom()); composer.addPass(new OutputPass()); composer.addPass(new SMAAPass())
 
-  let quality = 0, running = false, handle = 0, last = -1, clock = 0, frames = 0, triangles = 0, warm = 0
-  const jobs = [], times = []
+  let quality = 0, running = false, wanted = false, handle = 0, last = -1, clock = 0, frames = 0, triangles = 0, density = null
+  const jobs = []
+  // step 1 draws one pixel for each point, which changes nothing on a screen that is not sharp
+  const judge = createJudge({steps: devicePixelRatio > 1 ? [0, 1, 2] : [0, 2]})
 
   function size() {
     const w = canvas.clientWidth || 2, h = canvas.clientHeight || 2
-    renderer.setPixelRatio(quality === 0 ? Math.min(devicePixelRatio, 2) : 1)
+    renderer.setPixelRatio(Math.min(devicePixelRatio, quality === 0 ? 2 : 1))
     renderer.setSize(w, h, false); composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h)
     camera.aspect = w / h; camera.updateProjectionMatrix()
   }
-  /** 0: the screen's own sharpness, up to 2. 1: one pixel for each point. 2: also no live shadows; the baked ones remain. */
-  function setQuality(n) { quality = Math.max(0, Math.min(2, n)); key.castShadow = quality < 2; times.length = 0; size() }
+  /** 0: the screen's own sharpness, up to 2. 1: one pixel for each point at most. 2: also no live shadows; the baked ones remain. */
+  function setQuality(n) { quality = Math.max(0, Math.min(2, n)); key.castShadow = quality < 2; size() }
 
   function render(dt = 0) { renderer.info.reset(); composer.render(dt); triangles = renderer.info.render.triangles }
 
-  // a slow device loses one quality step at a time; one that is still slow at the last step is reported
-  function judge(dt) {
-    if ((warm += dt) < WARM_UP || dt > .5) return               // the first frames make the programs, and say nothing about the device
-    times.push(dt)
-    let total = times.reduce((a, x) => a + x, 0)
-    while (times.length > 1 && total - times[0] >= WINDOW) total -= times.shift()
-    if (total < WINDOW) return
-    if (quality < 2) { if (times.length / total < STEP_DOWN_FPS) setQuality(quality === 0 && devicePixelRatio <= 1 ? 2 : quality + 1) }   // step 1 changes nothing on a screen that is not sharp
-    else if (isSlow(times)) { times.length = 0; onSlow() }
-  }
   function frame(now) {
     handle = requestAnimationFrame(frame)
     const raw = last < 0 ? 0 : Math.max(0, (now - last) / 1000), dt = Math.min(.04, raw); last = now; clock += dt; frames++   // a frame's time can be before the call that started the loop
     for (const job of jobs) job(dt, clock)
-    render(dt); judge(raw)
+    render(dt)
+    const verdict = judge.frame(raw)                            // a slow device loses one quality step at a time
+    if (verdict === 'slow') onSlow(); else if (verdict) setQuality(verdict.quality)
   }
-  function start() { if (running || document.hidden) return; running = true; last = -1; warm = 0; times.length = 0; handle = requestAnimationFrame(frame) }
-  function stop() { running = false; cancelAnimationFrame(handle) }
-  let paused = false
-  const onHidden = () => { if (document.hidden) { paused = running; stop() } else if (paused) { paused = false; start() } }
-  document.addEventListener('visibilitychange', onHidden); addEventListener('resize', size)
+  // The loop runs when the page wants it and the tab is in view. A page that loads in a hidden tab starts when the tab is shown.
+  function run() { if (running || !wanted || document.hidden) return; running = true; last = -1; judge.rest(); handle = requestAnimationFrame(frame) }
+  function halt() { running = false; cancelAnimationFrame(handle) }
+  function start() { wanted = true; run() }
+  function stop() { wanted = false; halt() }
+  const onHidden = () => { if (document.hidden) halt(); else run() }
+  // the window can move to a screen of another sharpness with no change of its size
+  const onDensity = () => { watchDensity(); size() }
+  function watchDensity() {
+    density?.removeEventListener('change', onDensity)
+    density = matchMedia(`(resolution: ${devicePixelRatio}dppx)`); density.addEventListener('change', onDensity)
+  }
+  document.addEventListener('visibilitychange', onHidden); addEventListener('resize', size); watchDensity()
   function dispose() {
-    stop(); document.removeEventListener('visibilitychange', onHidden); removeEventListener('resize', size)
+    stop(); document.removeEventListener('visibilitychange', onHidden); removeEventListener('resize', size); density.removeEventListener('change', onDensity)
     reflections.dispose(); composer.dispose(); renderer.dispose()
   }
   size()
@@ -102,6 +103,6 @@ export function createStage(canvas, {onSlow = () => {}} = {}) {
     each: fn => { jobs.push(fn) },
     /** Runs the frame jobs for a number of seconds without drawing, in steps of 1/60 second: for a still that is the same on every run. */
     advance(seconds) { for (let t = 0; t < seconds; t += 1 / 60) { clock += 1 / 60; for (const job of jobs) job(1 / 60, clock) } },
-    get quality() { return quality }, get running() { return running }, get frames() { return frames }, get triangles() { return triangles }, get clock() { return clock },
+    get quality() { return quality }, get running() { return running }, /** The page wants the loop to run; it runs when the tab is in view. */ get wanted() { return wanted }, get frames() { return frames }, get triangles() { return triangles }, get clock() { return clock },
   }
 }

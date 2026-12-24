@@ -19,13 +19,18 @@
 </head>
 <body>
 <main id="first">
+  <!-- One still for each range of window shapes: src/site/stills.js says why, and a unit test holds the two together. -->
   <picture id="still">
-    <source media="(orientation: portrait)" srcset="/stills/first-tall.webp">
-    <img src="/stills/first-wide.webp" alt="A robot operator sits at a yellow telephone switchboard and moves cords between the lines." width="2880" height="1800">
+    <source media="(max-aspect-ratio: 571/1000)" srcset="/stills/first-phone.webp" width="1260" height="2520">
+    <source media="(max-aspect-ratio: 799/1000)" srcset="/stills/first-tall.webp" width="1600" height="2000">
+    <source media="(max-aspect-ratio: 1199/1000)" srcset="/stills/first-square.webp" width="2380" height="2000">
+    <source media="(max-aspect-ratio: 1419/1000)" srcset="/stills/first-landscape.webp" width="2484" height="1800">
+    <img src="/stills/first-wide.webp" alt="A robot operator sits at a yellow telephone switchboard and moves cords between the lines." width="3840" height="1600">
   </picture>
   <canvas id="scene" hidden aria-hidden="true"></canvas>
   <h1 class="vh">Every agent on its own line.</h1>
-  <div id="lines" role="grid" aria-label="Lines of the AGENTS bay" hidden></div>
+  <div id="lines" role="grid" aria-label="Lines of the AGENTS bay" aria-describedby="keys" hidden></div>
+  <p id="keys">Arrow keys move along the lines. Enter plugs a cord in.</p>
   <div class="bar">
     <p>The Mac app that runs Claude Code, Codex and OpenCode side by side.</p>
     <button id="play" class="quiet" hidden>Play</button>
