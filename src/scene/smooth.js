@@ -1,5 +1,5 @@
-// Smooth edges. The scene is drawn with four samples of each pixel, so that a part thinner than a pixel keeps its share of
-// every pixel that it crosses. A filter on the finished picture cannot do this: such a part is drawn in some pixels and
+// Smooth edges. The scene is drawn with four samples of each pixel (two, where the graphics card offers no more), so that
+// a part thinner than a pixel keeps its share of every pixel that it crosses. A filter on the finished picture cannot do this: such a part is drawn in some pixels and
 // lost in the others, and the filter sees a row of dashes.
 import {HalfFloatType, ShaderMaterial, WebGLRenderTarget} from 'three'
 import {FullScreenQuad, Pass} from 'three/examples/jsm/postprocessing/Pass.js'
@@ -44,6 +44,8 @@ export class SmoothScenePass extends Pass {
   constructor(scene, camera, samples) {
     super()
     this.scene = scene; this.camera = camera
+    /** The card made the multisampled picture at its present size: not yet asked, and the answer. */
+    this.checked = false; this.failed = false
     this.needsSwap = false                                    // as the library's RenderPass: the picture goes where the next effect reads
     this.target = new WebGLRenderTarget(2, 2, {type: HalfFloatType, samples, resolveDepthBuffer: false})   // no effect reads the depth
     this.copy = new FullScreenQuad(new ShaderMaterial({
@@ -51,9 +53,19 @@ export class SmoothScenePass extends Pass {
       vertexShader: CopyShader.vertexShader, fragmentShader: CopyShader.fragmentShader, depthTest: false, depthWrite: false,
     }))
   }
-  setSize(width, height) { this.target.setSize(width, height) }
+  setSize(width, height) { this.target.setSize(width, height); this.checked = false }
   render(renderer, writeBuffer, readBuffer) {
-    renderer.setRenderTarget(this.target); renderer.render(this.scene, this.camera)
+    renderer.setRenderTarget(this.target)
+    if (!this.checked) {
+      // A graphics card can offer a sample count and then not make the picture: its list was wrong, or it has no memory
+      // left for a picture of this size. Nothing else reports that, and the scene would stay empty. The stage reads
+      // `failed` after each frame. A context that the browser has taken away gives no answer, so it is asked again.
+      const gl = renderer.getContext()
+      if (gl.isContextLost()) return
+      this.checked = true; this.failed = gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE
+    }
+    if (this.failed) return
+    renderer.render(this.scene, this.camera)
     renderer.setRenderTarget(readBuffer); this.copy.render(renderer)
   }
   dispose() { this.target.dispose(); this.copy.material.dispose(); this.copy.dispose() }
