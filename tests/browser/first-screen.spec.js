@@ -122,12 +122,14 @@ test('the keyboard reaches the lines, moves between them and plugs a cord in', a
   const focused = () => page.evaluate(() => document.activeElement?.dataset?.line ?? document.activeElement?.id ?? '')
   await expect(page.locator('#keys')).toBeHidden()
   await page.keyboard.press('Tab')
-  const first = await page.evaluate(() => ({line: document.activeElement?.dataset?.line, taken: document.activeElement?.getAttribute('aria-disabled'), described: document.getElementById('lines').getAttribute('aria-describedby')}))
+  const first = await page.evaluate(() => ({line: document.activeElement?.dataset?.line, taken: document.activeElement?.getAttribute('aria-disabled'), described: document.activeElement?.closest('[role=grid]')?.getAttribute('aria-describedby'), grid: document.activeElement?.closest('[role=grid]')?.getAttribute('aria-label')}))
   expect(first.line, 'Tab goes to a line first, after the headline').toMatch(/^AGENTS-\d\d$/)
   expect(first.taken, 'and that line is free').toBe('false')
   await expect(page.locator('#keys'), 'the page says what the keys do while a line has the focus').toBeVisible()
   await expect(page.locator('#keys')).toHaveText('Arrow keys move along the lines. Enter plugs a cord in.')
   expect(first.described, 'and a screen reader hears it with the grid').toBe('keys')
+  expect(first.grid).toBe('Lines of the AGENTS bay')
+  await expect(page.getByRole('grid'), 'this window cuts the side bays, so they have no grid').toHaveCount(1)
   for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowUp')
   await page.keyboard.press('Home')
   expect(await focused(), 'the top row, at its left end').toBe('AGENTS-45')
@@ -490,4 +492,179 @@ test('the scene runs on with the filter after the graphics card fails to make th
   expect(got.changes, 'the filter changes the picture').toBe(true)
   expect(yellow(got.wall), `the scene is drawn: the wall is ${got.wall}`).toBe(true)
   expect(said).toEqual([])
+})
+
+// ---------- the side bays ----------
+// A window of 1728 by 1000 shows every line of the side bays, so the robot goes to them and their lines take a click.
+// The window of the tests above (1440 by 900) cuts the right bay, so there the robot keeps to the centre.
+test.describe('in a window that shows the whole board', () => {
+  test.use({viewport: {width: 1728, height: 1000}})
+  const SAID = {PROJECTS: /^Project \S+ opened on line \d+ of the Projects panel$/, 'PULL REQUESTS': /^Pull request \d+, (opened|checks passed|merged), on line \d+ of the Pull requests panel$/}
+  const CARD = {PROJECTS: /^\S+\s*Project opened$/, 'PULL REQUESTS': /^PR #\d+\s*(Opened|Checks passed|Merged)$/}
+  const stoolAt = (page, bay, timeout = 9000) => page.waitForFunction(bay => { const p = window.__exchange.robot.place; return p.at === bay && !p.moving }, bay, {timeout})
+  const focused = page => page.evaluate(() => document.activeElement?.dataset?.line ?? document.activeElement?.id ?? '')
+
+  test('the robot goes to a side bay by itself, plugs cords in there, and comes back', async ({page}) => {
+    const said = await open(page)
+    await live(page)
+    expect(await page.evaluate(() => window.__exchange.sides)).toBe(true)
+    await page.evaluate(() => { const x = window.__exchange; x.byBay = {}; x.robot.on(e => { if (e.type === 'plugged') x.byBay[e.bay] = (x.byBay[e.bay] ?? 0) + 1 }) })
+    await stoolAt(page, 'PROJECTS')
+    // the whole robot is in the picture there: its shoulders, 1.25 to each side of the seat
+    const edges = await page.evaluate(() => {
+      const x = window.__exchange, {angle} = x.robot.place, [, , z] = x.layout.robot.seat
+      return [-1.25, 1.25].map(dx => x.stage.camera.position.clone().set(...x.robot.rail.toRoom(angle, [dx, 2.1, z])).project(x.stage.camera).x)
+    })
+    for (const e of edges) expect(Math.abs(e), 'a shoulder, from -1 at the left border to 1 at the right').toBeLessThan(1)
+    await page.waitForFunction(() => window.__exchange.byBay.PROJECTS >= 2, null, {timeout: 7000})
+    await expect(page.locator('.card').filter({hasText: 'Project opened'}).first(), 'a card says what the plug means').toHaveText(CARD.PROJECTS)
+    await stoolAt(page, 'AGENTS')
+    await page.waitForFunction(() => window.__exchange.byBay.AGENTS >= 1, null, {timeout: 5000})
+    expect(said).toEqual([])
+  })
+
+  for (const bay of ['PROJECTS', 'PULL REQUESTS']) test(`a click on a free line of the ${bay} bay puts a cord in it within 4 seconds`, async ({page}) => {
+    const said = await open(page)
+    await live(page)
+    let id, p
+    for (let tries = 0; tries < 8; tries++) {
+      id = await page.evaluate(bay => { const x = window.__exchange, free = x.board.free(bay).filter(id => x.board.lines.get(id).row > 1); return free[Math.floor(free.length / 2)] }, bay)
+      p = await pointAt(page, id)
+      if (await isFree(page, id)) break
+    }
+    await expect(page.locator('#scene'), 'the pointer keeps its arrow').toHaveCSS('cursor', 'auto')
+    // the times are taken inside the page, from the click itself
+    await page.evaluate(id => {
+      const x = window.__exchange, line = x.board.lines.get(id), probe = x.probe = {id, from: x.robot.place.at}
+      document.getElementById('scene').addEventListener('click', () => {
+        const t0 = performance.now(), from = x.robot.pose().head.yaw
+        probe.gap = Math.abs(x.robot.look(id) - from)
+        const poll = () => {
+          const now = performance.now() - t0
+          if (probe.turned === undefined && (x.robot.pose().head.yaw - from) / (x.robot.look(id) - from) >= .25) probe.turned = now
+          if (probe.there === undefined && x.robot.place.at === line.bay && !x.robot.place.moving) probe.there = now
+          if (line.cord) probe.plugged = now; else requestAnimationFrame(poll)
+        }
+        poll()
+      }, {once: true, capture: true})
+    }, id)
+    await page.mouse.click(p.x, p.y)
+    await page.waitForFunction(() => window.__exchange.probe.plugged !== undefined, null, {timeout: 6000})
+    const probe = await page.evaluate(() => window.__exchange.probe)
+    console.log(`click on ${id} with the stool at ${probe.from}: the head has a quarter of its turn after ${Math.round(probe.turned)} ms, the stool is there after ${Math.round(probe.there)} ms, the cord is in after ${Math.round(probe.plugged)} ms`)
+    expect(probe.gap, 'the head had to turn').toBeGreaterThan(.08)
+    expect(probe.turned, 'the robot turns its head to the line within 0.1 seconds').toBeLessThanOrEqual(100)
+    expect(probe.there, 'the stool goes to the bay').toBeLessThan(probe.plugged)
+    expect(probe.plugged, 'the cord is in the line within 4 seconds').toBeLessThanOrEqual(4000)
+    await expect(page.locator('#said')).toHaveText(SAID[bay])
+    expect(await page.locator('.card').evaluateAll(cards => cards.map(c => c.hidden ? '' : c.innerText)), 'a card says what the plug means').toContainEqual(expect.stringMatching(CARD[bay]))
+    expect(await page.evaluate(id => window.__exchange.board.lines.get(id).lamp, id)).toBe('lit')
+    expect(said).toEqual([])
+  })
+
+  test('each bay has its own grid for the keyboard, from left to right', async ({page}) => {
+    const said = await open(page)
+    await live(page)
+    const grids = page.getByRole('grid')
+    await expect(grids).toHaveCount(3)
+    expect(await grids.evaluateAll(all => all.map(g => [g.getAttribute('aria-label'), g.getAttribute('aria-describedby'), g.querySelectorAll('button').length, g.querySelectorAll('button[tabindex="0"]').length])))
+      .toEqual([['Lines of the PROJECTS bay', 'keys', 35, 1], ['Lines of the AGENTS bay', 'keys', 55, 1], ['Lines of the PULL REQUESTS bay', 'keys', 35, 1]])
+    for (const start of [/^PROJECTS-\d\d$/, /^AGENTS-\d\d$/, /^PULL REQUESTS-\d\d$/]) { await page.keyboard.press('Tab'); expect(await focused(page), 'Tab stops once at each grid').toMatch(start) }
+    await page.keyboard.press('Tab')
+    expect(await focused(page), 'and then leaves the lines').toBe('pause')
+    for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+Tab')
+    for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowUp')
+    await page.keyboard.press('Home')
+    expect(await focused(page), 'the top row of the left bay, at its left end').toBe('PROJECTS-29')
+    await page.keyboard.press('End')
+    expect(await focused(page)).toBe('PROJECTS-35')
+    await page.keyboard.press('ArrowRight')
+    expect(await focused(page), 'the arrow keys stay inside the bay').toBe('PROJECTS-35')
+    await page.keyboard.press('ArrowDown')
+    let id = await focused(page)
+    expect(id).toBe('PROJECTS-28')
+    await expect(page.locator('#keys')).toBeVisible()
+    for (let i = 0; i < 6 && !(await isFree(page, id)); i++) { await page.keyboard.press('ArrowLeft'); id = await focused(page) }
+    // the focused line has its label over its socket
+    await page.waitForTimeout(400)
+    const [box, socket] = [await page.locator(`#lines button[data-line="${id}"]`).boundingBox(), await where(page, id)]
+    expect(Math.abs(box.x + box.width / 2 - socket.x), 'the label is over the socket').toBeLessThan(4)
+    expect(socket.y - (box.y + box.height), 'the label is above the socket').toBeGreaterThan(0)
+    const t0 = Date.now(), n = Number(id.slice(-2))
+    await page.keyboard.press('Enter')
+    await page.waitForFunction(id => window.__exchange.board.lines.get(id).cord, id, {timeout: 6000})
+    expect(Date.now() - t0, 'the cord is in the line within 4 seconds').toBeLessThanOrEqual(4000)
+    await expect(page.locator('#said')).toHaveText(new RegExp(`^Project \\S+ opened on line ${n} of the Projects panel$`))
+    expect(await focused(page), 'the focus stays on the line').toBe(id)
+    await expect(page.locator(`#lines button[data-line="${id}"]`)).toHaveText(`Line ${n}, in use`)
+    expect(said).toEqual([])
+  })
+
+  test('"Sit at the board" brings the robot back to the centre and shuts the side bays', async ({page}) => {
+    const said = await open(page)
+    await live(page)
+    const line = await page.evaluate(() => { const x = window.__exchange, id = x.board.free('PULL REQUESTS')[10]; return x.robot.send(id) && id })
+    expect(line).toMatch(/^PULL REQUESTS-\d\d$/)
+    await page.waitForFunction(() => window.__exchange.robot.place.at === 'PULL REQUESTS', null, {timeout: 3000})
+    // the robot comes back as fast as for a click: the near view shows only the centre bay
+    await page.evaluate(() => {
+      const x = window.__exchange
+      document.getElementById('seat').addEventListener('click', () => {
+        const t0 = performance.now(), poll = () => { const p = x.robot.place; if (p.at === 'AGENTS' && !p.moving && p.angle === 0) x.back = performance.now() - t0; else requestAnimationFrame(poll) }
+        poll()
+      }, {once: true})
+    })
+    await page.locator('#seat').click()
+    expect(await page.evaluate(() => window.__exchange.sides)).toBe(false)
+    await expect(page.getByRole('grid')).toHaveCount(1)
+    await page.waitForFunction(() => window.__exchange.back !== undefined, null, {timeout: 7000})
+    const back = await page.evaluate(() => window.__exchange.back)
+    console.log(`"Sit at the board" with the robot at a side bay: it is back at the centre after ${Math.round(back)} ms`)
+    expect(back, 'the robot is back within 2 seconds').toBeLessThanOrEqual(2000)
+    expect(await page.evaluate(() => { const x = window.__exchange; return x.robot.send(x.board.free('PROJECTS')[0]) }), 'a side line takes no cord now').toBe(false)
+    // a click where a side line is in the picture does nothing: the robot stays for longer than it works at the centre by itself
+    await page.evaluate(() => { const x = window.__exchange; x.left = false; const watch = () => { if (x.robot.place.at !== 'AGENTS') x.left = true; if (window.__exchange === x) requestAnimationFrame(watch) }; watch() })
+    await page.waitForTimeout(9000)
+    expect(await page.evaluate(() => window.__exchange.left), 'the robot stays at the centre in the near view').toBe(false)
+    expect(await page.evaluate(() => { const x = window.__exchange; return [...x.board.cords.values()].every(c => c.line && x.board.lines.get(c.line).bay === c.bay) || x.robot.arms.some(a => a.job) }), 'no cord is lost').toBe(true)
+    await page.locator('#seat').click()
+    expect(await page.evaluate(() => window.__exchange.sides), 'a step back opens the side bays again').toBe(true)
+    await expect(page.getByRole('grid')).toHaveCount(3)
+    expect(said).toEqual([])
+  })
+
+  test('a card for a line at the border of the picture stands beside the line, inside the picture', async ({page}) => {
+    const said = await open(page)
+    await live(page)
+    // the left column of the left bay goes to the left arm, and the right column of the right bay to the right arm:
+    // on their arm's side these cards would leave the picture
+    for (const [bay, col] of [['PROJECTS', 0], ['PULL REQUESTS', 6]]) {
+      const id = await page.evaluate(([bay, col]) => { const x = window.__exchange, id = x.board.free(bay).find(id => x.board.lines.get(id).col === col && x.board.lines.get(id).row > 0); return x.robot.send(id) && id }, [bay, col])
+      expect(id, `a free line in column ${col} of ${bay}`).toBeTruthy()
+      await page.waitForFunction(id => window.__exchange.board.lines.get(id).cord, id, {timeout: 6000})
+      await page.waitForTimeout(250)
+      const line = await where(page, id)
+      const card = await page.locator('.card').filter({hasText: bay === 'PROJECTS' ? 'Project opened' : 'PR #'}).last().boundingBox()
+      expect(card.x + card.width < line.x - 10 || card.x > line.x + 10, `the card of ${id} is beside its line, and not over its lamp`).toBe(true)
+      expect(card.x).toBeGreaterThanOrEqual(10)
+      expect(card.x + card.width).toBeLessThanOrEqual(1728 - 10)
+      expect(Math.abs(card.y + 70 - line.y), 'and it is at the height of its line').toBeLessThan(3)
+    }
+    expect(said).toEqual([])
+  })
+
+  test('a narrower window shuts the side bays, and the keyboard keeps a place', async ({page}) => {
+    const said = await open(page)
+    await live(page)
+    await page.keyboard.press('Tab')
+    expect(await focused(page)).toMatch(/^PROJECTS-\d\d$/)
+    await page.setViewportSize({width: 1440, height: 900})
+    await page.waitForFunction(() => window.__exchange.sides === false, null, {timeout: 3000})
+    await expect(page.getByRole('grid')).toHaveCount(1)
+    expect(await focused(page), 'the focus goes to the AGENTS bay when its grid goes away').toMatch(/^AGENTS-\d\d$/)
+    await page.setViewportSize({width: 1728, height: 1000})
+    await page.waitForFunction(() => window.__exchange.sides === true, null, {timeout: 3000})
+    await expect(page.getByRole('grid')).toHaveCount(3)
+    expect(said).toEqual([])
+  })
 })
