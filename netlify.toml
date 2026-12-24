@@ -1,0 +1,24 @@
+# The build fails, and nothing is deployed, when a unit test, a model check or a budget check fails.
+# The site's settings on Netlify need FONTAWESOME_PACKAGE_TOKEN in the environment: npm reads it to install the icon kit.
+[build]
+  command = "npm test && npm run check:models && npm run build && npm run check:build"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "24"
+
+# The Download button. The release files have the version in their names, so the link goes to the page of the latest release.
+[[redirects]]
+  from = "/download"
+  to = "https://github.com/Recombix/switchboard-releases/releases/latest"
+  status = 302
+
+# Built files have a hash of their content in their names.
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+# The models and the stills keep their names when they change, so they get no rule here: the browser then asks
+# the host on each visit whether its copy is still the current one. With a fixed lifetime, a visitor could run
+# new scene code with the models of the deploy before it.

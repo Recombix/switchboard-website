@@ -5,3 +5,7 @@ node_modules/
 .envrc
 !.env.example
 .playwright-mcp/
+dist/
+test-results/
+playwright-report/
+__pycache__/
