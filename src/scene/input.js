@@ -1,5 +1,5 @@
-// What the visitor does: a click on a free line of the AGENTS bay sends the robot there, the view shifts a little
-// with the pointer, and each line is also a real button for the keyboard and for screen readers.
+// What the visitor does: a click on a free line of the AGENTS bay sends the robot there, and each line is also a real
+// button for the keyboard and for screen readers. The pointer keeps its arrow over the lines, and it does not move the view.
 import {Plane, Raycaster, Vector2, Vector3} from 'three'
 
 const REACH = .3                    // a click counts for the nearest free line within this distance on the panel
@@ -12,11 +12,10 @@ const STEPS = {ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [1, 0], ArrowDow
  * @param o.stage the stage: its camera, and whether the scene runs
  * @param o.board the board's state
  * @param o.robot the robot's state
- * @param o.rig the camera rig (point)
  * @param {HTMLElement} o.list the element that gets the buttons, as a grid with the rows of the bay
  * @param {HTMLElement} o.said the page's live region
  */
-export function createInput({canvas, stage, board, robot, rig, list, said}) {
+export function createInput({canvas, stage, board, robot, list, said}) {
   const ray = new Raycaster(), at = new Vector2(), hit = new Vector3(), v = new Vector3()
   const agents = [...board.lines.values()].filter(l => l.bay === 'AGENTS')
   const panel = new Plane(new Vector3(0, 0, 1), -agents[0].p[2])
@@ -46,9 +45,7 @@ export function createInput({canvas, stage, board, robot, rig, list, said}) {
     return best
   }
   const onClick = event => { const line = stage.running && pick(event); if (line) ask(line) }
-  const onHover = event => { canvas.style.cursor = stage.running && pick(event) ? 'pointer' : '' }
-  const onPoint = event => rig.point(event.clientX / innerWidth * 2 - 1, event.clientY / innerHeight * 2 - 1)
-  canvas.addEventListener('click', onClick); canvas.addEventListener('pointermove', onHover); addEventListener('pointermove', onPoint)
+  canvas.addEventListener('click', onClick)
 
   // ---------- the keyboard ----------
   // One button for each line, in a grid with the bay's rows, top row first. Tab reaches the grid once;
@@ -104,9 +101,9 @@ export function createInput({canvas, stage, board, robot, rig, list, said}) {
     },
     dispose() {
       disposed = true; clearTimeout(timer)
-      canvas.removeEventListener('click', onClick); canvas.removeEventListener('pointermove', onHover); removeEventListener('pointermove', onPoint)
+      canvas.removeEventListener('click', onClick)
       list.removeEventListener('keydown', onKey); list.removeEventListener('click', onPress); list.removeEventListener('focusin', onFocus)
-      canvas.style.cursor = ''; list.replaceChildren(); said.textContent = ''
+      list.replaceChildren(); said.textContent = ''
     },
   }
 }
