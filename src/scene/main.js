@@ -64,7 +64,7 @@ export async function startLive(canvas, ui, {signal, onSlow, frozen = false} = {
   let plugged = 0
   robot.on(event => { if (event.type === 'plugged') plugged++ })
 
-  const stage = createStage(canvas, {onSlow})
+  const stage = createStage(canvas, {onSlow, grain: !frozen})
   let seated = false
   const rig = createRig(stage.camera)
   const onSeat = () => { seated = !seated; rig.near(seated); ui.seat.textContent = seated ? 'Step back' : 'Sit at the board'; document.body.classList.toggle('near', seated) }

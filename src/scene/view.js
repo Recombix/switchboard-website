@@ -1,12 +1,14 @@
 // Draws the room, the board and the robot from the model parts and the state of the board and the robot.
 import * as T from 'three'
-import {drawn, withShadow} from './materials.js'
+import {swing} from './cords.js'
+import {createLamps} from './lamps.js'
+import {alike, drawn, seeded, withShadow} from './materials.js'
 import {headline as headlinePlace} from './stations.js'
+import {createScuffs, tarnish} from './wear.js'
 
 const V = (x, y, z) => new T.Vector3(x, y, z)
 const FONT = 'Overpass, "Avenir Next", "Helvetica Neue", sans-serif'
 const INK = '#1a1306', LETTERS = '#efe6d2'
-const AMBER = new T.Color(14, 8.4, 3.6), GREEN = new T.Color(.6, 6, 2)
 const KEY_RED = new T.Color('#d3200f'), KEY_BLACK = new T.Color('#0b0a09')
 const CARD_SECONDS = 3
 const meshesOf = object => { const out = []; object.traverse(o => { if (o.isMesh) out.push(o) }); return out }
@@ -94,7 +96,10 @@ export function createView({stage, parts, layout, board, robot, materials, cards
   }
   const sockets = layout.sockets, lampAt = s => [s.p[0], s.p[1] + layout.lamp.dy, s.p[2]]
   // the small parts of a socket cast no live shadow: their baked shadows show the same, and they are half of the board's triangles
-  many('SocketRing', sockets.map(s => spot(s.p, s.q)), {cast: false})
+  // no two sockets are the same: the brass of each ring has its own age, and the paint round it its own scuffs
+  const worn = seeded(23), brass = new T.Color()
+  for (const ring of many('SocketRing', sockets.map(s => spot(s.p, s.q)), {cast: false})) sockets.forEach((_, i) => ring.setColorAt(i, tarnish(worn, brass)))
+  scene.add(createScuffs(sockets, worn))
   many('SocketSleeve', sockets.map(s => spot(s.p, s.q)), {cast: false})
   many('LampBezel', sockets.map(s => spot(lampAt(s), s.q)), {cast: false})
   many('LampDome', sockets.map(s => spot(lampAt(s), s.q)), {cast: false})
@@ -103,22 +108,11 @@ export function createView({stage, parts, layout, board, robot, materials, cards
   const keyAt = layout.keys.map(k => { const q = new T.Quaternion(...k.q); if (k.away) q.multiply(half); return new T.Matrix4().compose(V(...k.p), q, V(1, 1, 1)) })
   for (const im of many('DeskKey', keyAt)) {
     if (im.material.name !== 'red') continue
-    im.material = im.material.clone(); im.material.color.set('#ffffff')                  // the ball takes its colour from the key
+    im.material = alike(im.material); im.material.color.set('#ffffff')                  // the ball takes its colour from the key
     layout.keys.forEach((k, i) => im.setColorAt(i, k.red ? KEY_RED : KEY_BLACK))
   }
-  // a lamp that is on: a second dome that gives light, shown only for a lit line
-  const lampOn = sockets.map(s => spot(lampAt(s), s.q, 1.08)), lampOff = new T.Matrix4().makeScale(0, 0, 0), lampIndex = new Map(sockets.map((s, i) => [s.id, i]))
-  const [glow] = many('LampDome', lampOn, {cast: false, material: new T.MeshBasicMaterial({color: '#ffffff'})})
-  glow.receiveShadow = false; glow.frustumCulled = false               // its lamps come and go, so its bounds are not known
-  const flashing = new Set()
-  function lamp(id) {
-    const i = lampIndex.get(id), state = board.lines.get(id).lamp
-    glow.setMatrixAt(i, state === 'off' ? lampOff : lampOn[i]); glow.setColorAt(i, state === 'green' ? GREEN : AMBER)
-    if (state === 'flash') flashing.add(id); else flashing.delete(id)
-    glow.instanceMatrix.needsUpdate = glow.instanceColor.needsUpdate = true
-  }
-  for (const s of sockets) lamp(s.id)
-  board.on(event => lamp(event.line))
+  // a lamp that is on: lit glass over the dark glass, and its light on the panel
+  const lamps = createLamps({scene, dome: meshesOf(part('LampDome'))[0].geometry, places: sockets.map(s => ({id: s.id, p: lampAt(s), q: s.q})), board})
 
   // ---------- the cords ----------
   const cords = layout.cords.map((c, i) => {
@@ -126,17 +120,23 @@ export function createView({stage, parts, layout, board, robot, materials, cards
     for (const m of meshesOf(plug)) if (m.material.name === 'white') m.material = withShadow(materials.shell(c.colour), m.material.aoMap)
     const tube = createTube(materials.cloth(c.colour))
     scene.add(plug, tube)
-    return {...c, plug, tube, base: V(...c.base), sway: i * 1.7, still: c.bay !== 'AGENTS'}
+    return {...c, plug, tube, base: V(...c.base), sway: i * 1.7, still: c.bay !== 'AGENTS', belly: null, speed: V()}
   })
-  const tail = V(), out = V(), c1 = V(), c2 = V()
-  function drawCord(c, at, clock) {
+  const tail = V(), out = V(), c1 = V(), c2 = V(), lag = V()
+  function drawCord(c, at, clock, dt) {
     c.plug.visible = c.tube.visible = Boolean(at)
-    if (!at) return
+    if (!at) { c.belly = null; return }
     c.plug.position.fromArray(at.p); c.plug.quaternion.fromArray(at.q)
     tail.set(0, 0, layout.plug.tail).applyQuaternion(c.plug.quaternion).add(c.plug.position); out.set(0, 0, .62).applyQuaternion(c.plug.quaternion)
     const s = Math.sin(clock * 1.3 + c.sway) * .03
     c1.copy(tail).add(out); c1.x += s; c1.y -= .1
     c2.copy(c.base); c2.x += (tail.x - c.base.x) * .15 + s; c2.y += .95; c2.z += .35
+    if (!c.still) {
+      // the cord has weight: its middle comes after the plug, swings past, and settles
+      if (!c.belly) { c.belly = c1.clone(); c.speed.set(0, 0, 0) }
+      const [x, v] = swing(c.belly, c.speed, c1, dt)
+      lag.subVectors(x, c1); c1.copy(x); c2.addScaledVector(lag, .55)
+    }
     c.tube.follow(tail, c1, c2, c.base)
   }
 
@@ -233,9 +233,9 @@ export function createView({stage, parts, layout, board, robot, materials, cards
     const pose = robot.pose()
     body.rotation.set(-pose.lean + Math.sin(clock * .8) * .004, pose.twist, 0); head.rotation.set(pose.head.pitch, pose.head.yaw, 0); body.updateWorldMatrix(true, false)
     arms.forEach((arm, i) => drawArm(arm, pose.arms[i], robot.arms[i], dt))
-    for (const c of cords) if (!c.still || frame < 3 || frame % 2 === 0) drawCord(c, pose.cords.get(c.id), clock)    // a cord that nobody moves sways at half the rate
-    if (flashing.size) { const on = Math.sin(clock * 9) > 0; for (const id of flashing) glow.setMatrixAt(lampIndex.get(id), on ? lampOn[lampIndex.get(id)] : lampOff); glow.instanceMatrix.needsUpdate = true }
+    for (const c of cords) if (!c.still || frame < 3 || frame % 2 === 0) drawCord(c, pose.cords.get(c.id), clock, dt)    // a cord that nobody moves sways at half the rate
+    lamps.update(dt, clock)
     drawCards(clock); frame++
   }
-  return {update, resize}
+  return {update, resize, lamps}
 }

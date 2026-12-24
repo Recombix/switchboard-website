@@ -34,16 +34,17 @@ def bay(name, w, cols, meet):
     for s in (-1, 1): wbox('stile', .11, 2.74, .09, .012, 'yellow', s * (w / 2 - .055), 2.45, -.015)
     wbox('rail', w - .22, .11, .09, .012, 'yellow', 0, 1.135, -.015)
     wbox('cornice', w + .12, .22, .68, .035, 'yellow2', 0, 3.93, -.2)
-    wbox('cornicetrim', w + .13, .014, .012, .004, 'chrome', 0, 3.862, .142)
+    wbox('cornicetrim', w + .13, .014, .012, .004, 'steel', 0, 3.862, .142)
     wbox('plinth', w - .1, 2.09, .72, .03, 'yellow2', 0, -.095, .05)
     wbox('kick', w - .16, .2, .66, .01, 'graphite', 0, -1.22, .05)
     # the desk: a slab with a rounded front edge and a chrome strip along it
     left, right = (lambda z: -meet + z * MITRE), (lambda z: meet - z * MITRE)
     wextrude('desk', fillet([(-.15, .92), (1.15, .92, .02), (1.15, DESK_Y, .05), (-.15, DESK_Y)], .02, 5), left, right, 'ivory')
     wextrude('deskstrip', [(1.146, .975), (1.158, .975), (1.158, 1.015), (1.146, 1.015)], left, right, 'chrome', bevel=.003)
-    # a chrome bead round the socket panel
-    for s in (-1, 1): wbox('bead', .012, 2.63, .018, .004, 'chrome', s * (w / 2 - .116), 2.505, .019)
-    for y in (1.196, 3.814): wbox('bead', w - .244, .012, .018, .004, 'chrome', 0, y, .019)
+    # a steel bead round the socket panel. The thin trim is satin steel and not chrome: a mirror that is thinner than a
+    # pixel of the screen shows as a row of sparks
+    for s in (-1, 1): wbox('bead', .012, 2.63, .018, .004, 'steel', s * (w / 2 - .116), 2.505, .019)
+    for y in (1.196, 3.814): wbox('bead', w - .244, .012, .018, .004, 'steel', 0, y, .019)
     # the socket panel: one strip for each row, with a real hole behind each socket, and a blank strip below and above
     G = .0015
     holes = [[(col_x(w, cols, c), row_y(r), .066) for c in range(cols)] for r in range(ROWS)]
@@ -53,7 +54,7 @@ def bay(name, w, cols, meet):
     sheet('strip', -hw, hw, row_y(ROWS - 1) + .244 + G, 3.807, [], 'face', FACE_Z)
     # the holder of each printed number strip, the brass title frame and four screws
     for r in range(ROWS):
-        for s in (-1, 1): wbox('holder', 2 * hw - .024, .006, .006, .002, 'chrome', 0, row_y(r) - .152 + s * .038, FACE_Z + .003)
+        for s in (-1, 1): wbox('holder', 2 * hw - .024, .006, .006, .002, 'steel', 0, row_y(r) - .152 + s * .038, FACE_Z + .003)
     wbox('titleplate', 1.16, .15, .01, .004, 'brass', 0, TITLE_Y, FACE_Z + .005)
     for s in (-1, 1):
         wbox('titlerim', 1.16, .012, .016, .004, 'brass', 0, TITLE_Y + s * .069, FACE_Z + .008)

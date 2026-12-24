@@ -60,7 +60,11 @@ for name in FILES:
     flat = [p for p in parts if not p.get('own_uv')]                 # a part with its own texture coordinates keeps them
     if flat: unwrap(flat)
     lit = [p for p in parts if not p.get('no_bake')]
-    if lit and '--no-bake' not in ARGS: bake(name, lit, occluders, mod.AO_DISTANCE)
+    unlit = [p for p in parts if p.get('no_bake')]                   # a part that takes no baked shadow gives none either
+    if lit and '--no-bake' not in ARGS:
+        for p in unlit: p.hide_render = True
+        bake(name, lit, occluders, mod.AO_DISTANCE)
+        for p in unlit: p.hide_render = False
     for o in occluders: bpy.data.objects.remove(o)
     size = export(name, parts)
     for p in parts: print('PART', p.name, lib.tris(p))
