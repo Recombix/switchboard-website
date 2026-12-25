@@ -21,10 +21,34 @@ export function cameraAt(station, aspect, camera = new PerspectiveCamera(30, 1, 
   return camera
 }
 
+/**
+ * Whether every point is inside the picture. `edge` is the limit as a part of the half width and the half height:
+ * 1 is the border of the picture.
+ */
+export function holds(camera, points, edge = .97) {
+  const v = new Vector3()
+  return points.every(p => { v.set(p[0], p[1], p[2]).project(camera); return Math.abs(v.x) <= edge && Math.abs(v.y) <= edge && v.z < 1 })
+}
+
 // the point of the wall that a place on the screen shows (x and y from -1 to 1)
 function onWall(camera, x, y) {
   const far = new Vector3(x, y, .5).unproject(camera), from = camera.position, k = (WALL_Z - from.z) / (far.z - from.z)
   return [from.x + (far.x - from.x) * k, from.y + (far.y - from.y) * k]
+}
+
+/**
+ * Where a card goes on the screen, for a line at x, y in pixels: beside the line, on the side of the arm that plugged
+ * it, and above it. A card that would leave the picture there goes to the other side of its line, so that it does not
+ * cover the line's own lamp: the side bays reach the borders of the picture.
+ * @returns {[number, number] | null} the card's left and top, or null for a line that is not in the picture
+ */
+export function cardAt({x, y, side, width, screen: [w, h]}) {
+  if (x < 0 || x > w || y < 0 || y > h) return null
+  const GAP = 22, EDGE = 10
+  let left = side < 0 ? x - width - GAP : x + GAP
+  if (left < EDGE) left = x + GAP
+  else if (left + width > w - EDGE) left = x - width - GAP
+  return [Math.min(w - width - EDGE, Math.max(EDGE, left)), Math.max(EDGE, y - 70)]
 }
 
 /**

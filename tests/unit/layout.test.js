@@ -15,9 +15,13 @@ it('has the same sockets, in the same places within 1 mm', () => {
     for (let k = 0; k < 4; k++) expect(Math.abs(s.q[k] - m.q[k]), `${s.id} turn ${k}`).toBeLessThan(0.001)
   }
 })
-it('has the same AGENTS cords', () => {
-  const cords = real.cords.filter(c => c.bay === 'AGENTS').map(({id, bay, side, base}) => ({id, bay, side, base}))
-  expect(cords).toEqual(made.cords.map(({id, bay, side, base}) => ({id, bay, side, base})))
+it('has the same cords, with their bases within 1 mm', () => {
+  const plain = cords => cords.map(({id, bay, side, line}) => ({id, bay, side, line}))
+  expect(plain(real.cords)).toEqual(plain(made.cords))
+  for (const [i, c] of real.cords.entries()) for (let k = 0; k < 3; k++) expect(Math.abs(c.base[k] - made.cords[i].base[k]), `${c.id} axis ${k}`).toBeLessThan(0.001)
+})
+it('has the same bays, in the same places', () => {
+  expect(real.bays.map(({name, p, ry, width, cols}) => ({name, p, ry, width, cols}))).toEqual(made.bays)
 })
 it('has the same robot sizes', () => expect(real.robot).toEqual(made.robot))
 it('seats each side-bay cord on a line of its own bay', () => {

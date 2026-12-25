@@ -40,11 +40,12 @@ body { font-family: Overpass, "Avenir Next", "Helvetica Neue", sans-serif; color
 .card b, .card span { display: block; white-space: nowrap; }
 .card b { font-weight: 900; }
 
-/* one real button for each line of the AGENTS bay: out of sight until the keyboard reaches it; then a label over its socket and a ring round it */
+/* one real button for each line of each bay that is open: out of sight until the keyboard reaches it; then a label over its socket and a ring round it.
+   --dx moves the label of a line at the border of the picture inside it; the ring stays on the socket. */
 #lines button { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-#lines button:focus-visible { --r: 20px; width: auto; height: auto; overflow: visible; clip-path: none; transform: translate(calc(var(--x, 50vw) - 50%), calc(var(--y, 50vh) - var(--r) - 100% - 12px)); font: 800 16px/1 Overpass, sans-serif; border: 0; border-radius: 4px; padding: 11px 13px 8px; background: var(--ink); color: #fff; outline: 0; cursor: pointer; }
+#lines button:focus-visible { --r: 20px; width: auto; height: auto; overflow: visible; clip-path: none; transform: translate(calc(var(--x, 50vw) - 50% + var(--dx, 0px)), calc(var(--y, 50vh) - var(--r) - 100% - 12px)); font: 800 16px/1 Overpass, sans-serif; border: 0; border-radius: 4px; padding: 11px 13px 8px; background: var(--ink); color: #fff; outline: 0; cursor: pointer; }
 #lines button[aria-disabled="true"]:focus-visible { background: #5d5546; }
-#lines button:focus-visible::after { content: ""; position: absolute; left: 50%; top: calc(100% + 12px); width: calc(var(--r) * 2); height: calc(var(--r) * 2); margin-left: calc(var(--r) * -1); border: 3px solid var(--ink); border-radius: 50%; box-shadow: 0 0 0 3px var(--card), inset 0 0 0 3px var(--card); pointer-events: none; }
+#lines button:focus-visible::after { content: ""; position: absolute; left: calc(50% - var(--dx, 0px)); top: calc(100% + 12px); width: calc(var(--r) * 2); height: calc(var(--r) * 2); margin-left: calc(var(--r) * -1); border: 3px solid var(--ink); border-radius: 50%; box-shadow: 0 0 0 3px var(--card), inset 0 0 0 3px var(--card); pointer-events: none; }
 
 /* what the keys do, for a visitor who sees the page and uses the keyboard: it shows while a line has the focus */
 #keys { display: none; position: absolute; left: 3.4vw; bottom: calc(2.4vw + 84px); margin: 0; font: 800 15px/1 Overpass, sans-serif; border-radius: 4px; padding: 10px 12px 7px; background: var(--ink); color: #fff; pointer-events: none; }

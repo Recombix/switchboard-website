@@ -3,7 +3,7 @@ import * as T from 'three'
 import {swing} from './cords.js'
 import {createLamps} from './lamps.js'
 import {alike, drawn, seeded, withShadow} from './materials.js'
-import {headline as headlinePlace} from './stations.js'
+import {cardAt, headline as headlinePlace} from './stations.js'
 import {createScuffs, tarnish} from './wear.js'
 
 const V = (x, y, z) => new T.Vector3(x, y, z)
@@ -63,7 +63,7 @@ function createTube(material, {segments = 36, sides = 10, radius = .04} = {}) {
  * @param o.board the board's state
  * @param o.robot the robot's state
  * @param o.materials the material library
- * @param {HTMLElement[]} o.cards the two cards that name an agent and its job, left and right
+ * @param {HTMLElement[]} o.cards the two cards that say what a plug means, left and right
  */
 export function createView({stage, parts, layout, board, robot, materials, cards = []}) {
   const {scene, camera} = stage, R = layout.robot, RIG = layout.rig
@@ -126,6 +126,7 @@ export function createView({stage, parts, layout, board, robot, materials, cards
   function drawCord(c, at, clock, dt) {
     c.plug.visible = c.tube.visible = Boolean(at)
     if (!at) { c.belly = null; return }
+    if (at.held) c.still = false                             // from the first time that the robot holds it, a cord has weight
     c.plug.position.fromArray(at.p); c.plug.quaternion.fromArray(at.q)
     tail.set(0, 0, layout.plug.tail).applyQuaternion(c.plug.quaternion).add(c.plug.position); out.set(0, 0, .62).applyQuaternion(c.plug.quaternion)
     const s = Math.sin(clock * 1.3 + c.sway) * .03
@@ -141,10 +142,14 @@ export function createView({stage, parts, layout, board, robot, materials, cards
   }
 
   // ---------- the robot ----------
+  // The robot is drawn in its own frame, which turns round the point that the bays face when the stool glides.
+  // With the stool in front of the AGENTS bay the frame is the room.
+  const orbit = new T.Group(), inner = new T.Group(), pivot = robot.rail.pivot
+  orbit.position.set(...pivot); inner.position.set(...pivot).negate(); orbit.add(inner); scene.add(orbit)
   const seat = new T.Group(); seat.position.set(...R.seat); seat.add(part('Stool'), part('Legs'), part('Pelvis'))
   const body = new T.Group(); body.position.set(0, R.hip, 0); body.add(part('Torso'), part('Neck'))
   const head = new T.Group(); head.position.set(...RIG.head); head.add(part('Head'))
-  body.add(head); seat.add(body); scene.add(seat)
+  body.add(head); seat.add(body); inner.add(seat)
   {
     const label = part('Label'), [mesh] = meshesOf(label)
     const mask = lettering(512, 200, x => { x.font = `900 104px ${FONT}`; x.fillText('SB-01', 14, 108); x.font = `800 40px ${FONT}`; x.fillText('OPERATOR', 18, 174) })
@@ -155,8 +160,8 @@ export function createView({stage, parts, layout, board, robot, materials, cards
     mesh.castShadow = false; body.add(label)
   }
   const arms = [-1, 1].map((side, i) => {
-    const take = name => { const o = i ? part(name) : part(name).clone(); scene.add(o); return o }
-    const finger = [part('Finger').clone(), i ? part('Finger') : part('Finger').clone()]; scene.add(...finger)
+    const take = name => { const o = i ? part(name) : part(name).clone(); inner.add(o); return o }
+    const finger = [part('Finger').clone(), i ? part('Finger') : part('Finger').clone()]; inner.add(...finger)
     return {side, cap: take('ShoulderCap'), upper: take('UpperArm'), elbow: take('Elbow'), fore: take('Forearm'), rod: take('Rod'), hand: take('Hand'), finger,
       reach: V(-side * .3, .95, 0).normalize(), tilt: new T.Quaternion().setFromAxisAngle(V(0, 0, 1), -side * RIG.capTilt), open: RIG.fingerOpen, aim: null}
   })
@@ -205,13 +210,13 @@ export function createView({stage, parts, layout, board, robot, materials, cards
   }
   resize()
 
-  // ---------- the cards that name an agent and its job ----------
+  // ---------- the cards that say what a plug means: an agent and its job, a project, a pull request ----------
   const shown = [null, null], screen = V()
   robot.on(event => {
     if (event.type !== 'plugged') return
     const i = event.side < 0 ? 0 : 1, card = cards[i]
     if (!card) return
-    card.querySelector('b').textContent = event.agent; card.querySelector('span').textContent = event.job; card.hidden = false
+    card.querySelector('b').textContent = event.title; card.querySelector('span').textContent = event.text; card.hidden = false
     shown[i] = {at: V(...board.lines.get(event.line).p), born: null, side: event.side}
   })
   function drawCards(clock) {
@@ -223,8 +228,9 @@ export function createView({stage, parts, layout, board, robot, materials, cards
       const age = clock - s.born
       if (age >= CARD_SECONDS) { shown[i] = null; card.style.opacity = 0; return }
       screen.copy(s.at).project(camera)
-      const x = (screen.x * .5 + .5) * w + (s.side < 0 ? -card.offsetWidth - 22 : 22), y = (-screen.y * .5 + .5) * h - 70
-      card.style.transform = `translate(${Math.min(w - card.offsetWidth - 10, Math.max(10, x))}px,${Math.max(10, y)}px)`
+      const at = cardAt({x: (screen.x * .5 + .5) * w, y: (-screen.y * .5 + .5) * h, side: s.side, width: card.offsetWidth, screen: [w, h]})
+      if (!at) { card.style.opacity = 0; return }          // the view moved in, and the line is not in the picture
+      card.style.transform = `translate(${at[0]}px,${at[1]}px)`
       card.style.opacity = age < CARD_SECONDS - .4 ? 1 : 0
     })
   }
@@ -233,7 +239,8 @@ export function createView({stage, parts, layout, board, robot, materials, cards
   /** Call once a frame, after the robot's step. */
   function update(dt, clock) {
     const pose = robot.pose()
-    body.rotation.set(-pose.lean + Math.sin(clock * .8) * .004, pose.twist, 0); head.rotation.set(pose.head.pitch, pose.head.yaw, 0); body.updateWorldMatrix(true, false)
+    orbit.rotation.y = -pose.swing
+    body.rotation.set(-pose.lean + Math.sin(clock * .8) * .004, pose.twist, pose.roll); head.rotation.set(pose.head.pitch, pose.head.yaw, 0); body.updateWorldMatrix(true, false)
     arms.forEach((arm, i) => drawArm(arm, pose.arms[i], robot.arms[i], dt))
     for (const c of cords) if (!c.still || frame < 3 || frame % 2 === 0) drawCord(c, pose.cords.get(c.id), clock, dt)    // a cord that nobody moves sways at half the rate
     lamps.update(dt, clock)
