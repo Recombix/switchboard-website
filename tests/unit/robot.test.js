@@ -1,9 +1,12 @@
-import {expect, it} from 'vitest'
+import {expect, it, vi} from 'vitest'
 import {createBoard} from '../../src/scene/board.js'
 import {readFileSync} from 'node:fs'
 import {createRobot, reach, PHASE, DUR, GLIDE, LEAD, HURRY, STAY} from '../../src/scene/robot.js'
 import {seeded} from '../../src/scene/materials.js'
 import {layout} from './fixture.js'
+
+// Some tests try a click at every moment of a long run. They take a few seconds, and more when the computer does other work.
+vi.setConfig({testTimeout: 60000})
 
 const sideOf = (b, id) => b.lines.get(id).p[0] < 0 ? -1 : 1
 const make = () => {
@@ -208,8 +211,9 @@ const run = (r, seconds, each, dt = 1 / 60) => { for (let i = 0, n = Math.round(
 const holds = arm => Boolean(arm.job?.cord) && arm.phase > PHASE.REACH && arm.phase < PHASE.RETURN
 
 /** The same start as main.js, with the layout that the page uses. */
+const PAGE_LAYOUT = readFileSync('public/models/layout.json', 'utf8')
 const asThePage = () => {
-  const l = JSON.parse(readFileSync('public/models/layout.json', 'utf8')), random = seeded(5), b = createBoard(l), r = createRobot(b, l, {random})
+  const l = JSON.parse(PAGE_LAYOUT), random = seeded(5), b = createBoard(l), r = createRobot(b, l, {random})
   for (const c of l.cords) {
     if (c.line) { b.plug(c.id, c.line); continue }
     const free = b.free('AGENTS').filter(id => { const x = b.lines.get(id).p[0]; return Math.sign(x + .001 * c.side) === c.side && Math.abs(x) < 1.7 })
@@ -330,11 +334,18 @@ it('a click for a third bay in the middle of a glide turns the stool there with 
   const {b, r} = roaming()
   run(r, 9); for (let i = 0; i < 2000 && !(r.place.moving && r.place.angle < -0.2); i++) r.step(1 / 120)
   expect(r.place).toMatchObject({at: 'PROJECTS', moving: true})
-  const line = b.free('PULL REQUESTS')[3]
+  const line = b.free('PULL REQUESTS')[3], before = r.place.angle
+  r.step(1 / 120)                                              // the pace of the stool just before the click
+  let last = r.place.angle, pace = last - before, jump = 0, t = 0, jolt = 0
+  expect(Math.abs(pace)).toBeGreaterThan(0.004)
   expect(r.send(line)).toBe(true)
-  let last = r.place.angle, jump = 0, t = 0
-  while (!b.lines.get(line).cord && t < 5) { r.step(1 / 120); t += 1 / 120; jump = Math.max(jump, Math.abs(r.place.angle - last)); last = r.place.angle }
+  while (!b.lines.get(line).cord && t < 5) {
+    r.step(1 / 120); t += 1 / 120
+    const d = r.place.angle - last
+    jump = Math.max(jump, Math.abs(d)); jolt = Math.max(jolt, Math.abs(d - pace)); pace = d; last = r.place.angle
+  }
   expect(jump, 'the largest change of the angle in one step').toBeLessThan(0.012)
+  expect(jolt, 'the stool keeps its speed when the goal changes: the largest change of a step from the step before').toBeLessThan(0.0015)
   expect(t).toBeLessThan(4)
   expect(r.place).toMatchObject({at: 'PULL REQUESTS', angle: 0.47, moving: false})
 })
@@ -430,4 +441,94 @@ it('when the side bays go out of the picture, the robot is back at the centre wi
   }
   expect(worst).toBeGreaterThan(1.2)
   console.log(`back at the centre after at most ${worst.toFixed(2)} s`)
+})
+
+// ---------- found by the reader of the change ----------
+const atBay = (r, b, bay) => { r.send(b.free(bay)[5]); for (let i = 0; i < 2000 && !(r.place.at === bay && !r.place.moving); i++) r.step(1 / 120) }
+const events = r => { const seen = []; r.on(e => seen.push(e)); return seen }
+
+it('a click on a centre line is kept when the side bays go out of the picture before the stool has left a side bay', () => {
+  for (let wait = 0; wait < 0.85; wait += 0.05) {
+    const {b, r} = roaming()
+    atBay(r, b, 'PROJECTS'); runTo(r, r.arms[0], PHASE.PULL)   // a hand holds a plug: the stool cannot go yet
+    const line = freeOn(b, 1).at(-1)
+    expect(r.send(line)).toBe(true)
+    run(r, wait)
+    r.roam(false)
+    expect(until(r, line, 1 / 60), `the side bays went out of the picture ${wait.toFixed(2)} s after the click`).toBeLessThan(4)
+    expect(b.lines.get(line).cord).not.toBe(null)
+    expect(r.place).toMatchObject({at: 'AGENTS', angle: 0, moving: false})
+  }
+})
+it('a side line that waits for the stool is dropped when the side bays go out of the picture, and the robot does not leave', () => {
+  const {b, r} = roaming(), seen = events(r)
+  runTo(r, r.arms[0], PHASE.PULL)                               // the stool stands at the centre, and a hand holds a plug
+  const line = b.free('PULL REQUESTS')[4]
+  expect(r.send(line)).toBe(true)
+  r.roam(false)
+  expect(seen.filter(e => e.type === 'dropped')).toEqual([{type: 'dropped', line}])
+  expect(r.wanted).toBe(null)
+  run(r, 12, () => expect(r.place).toMatchObject({at: 'AGENTS', angle: 0, moving: false}))
+  expect(b.lines.get(line)).toMatchObject({cord: null, reservedBy: null})
+})
+it('tells the page of a dropped line in each state: on the way, waiting on an arm, and reached for', () => {
+  // on the way: the stool glides to the bay of the line
+  let {b, r} = roaming(), seen = events(r), line = b.free('PROJECTS')[7]
+  run(r, 3); r.send(line); run(r, 0.3)
+  expect(r.place).toMatchObject({at: 'PROJECTS', moving: true})
+  r.roam(false)
+  expect(seen.filter(e => e.type === 'dropped')).toEqual([{type: 'dropped', line}])
+  // reached for: the arm is on its way to a plug for the line
+  ;({b, r} = roaming()); seen = events(r)
+  atBay(r, b, 'PROJECTS'); run(r, 1.5)
+  line = b.free('PROJECTS').find(id => r.rail.toRobot(r.place.angle, b.lines.get(id).p)[0] > 0.3)
+  for (let i = 0; i < 2000 && !(r.arms[1].job && r.arms[1].phase === PHASE.REACH && r.arms[1].t < 0.2); i++) r.step(1 / 120)
+  expect(r.send(line)).toBe(true)
+  expect(r.arms[1]).toMatchObject({phase: PHASE.REACH, job: {line, asked: true}})
+  r.roam(false)
+  expect(seen.filter(e => e.type === 'dropped')).toEqual([{type: 'dropped', line}])
+  run(r, 5)
+  expect(b.lines.get(line)).toMatchObject({cord: null, reservedBy: null})
+  expect(r.pose().cords.size).toBe(14)
+})
+it('a plug for the visitor that is in the hand goes in, and is marked, when the side bays go out of the picture', () => {
+  const {b, r} = roaming(), seen = events(r)
+  atBay(r, b, 'PULL REQUESTS'); run(r, 1.5)
+  const line = b.free('PULL REQUESTS').find(id => r.rail.toRobot(r.place.angle, b.lines.get(id).p)[0] > 0.3)
+  expect(r.send(line)).toBe(true)
+  runTo(r, r.arms[1], PHASE.CARRY)
+  expect(r.arms[1].job).toMatchObject({line, asked: true})
+  r.roam(false)
+  run(r, 5)
+  expect(seen.filter(e => e.type === 'dropped')).toEqual([])
+  expect(seen.filter(e => e.type === 'plugged' && e.line === line)).toMatchObject([{asked: true, bay: 'PULL REQUESTS'}])
+  expect(r.place).toMatchObject({at: 'AGENTS', angle: 0, moving: false})
+})
+it('at a side bay everything is given turned: a plug in a hand is in the room where the turned hand is', () => {
+  for (const bay of ['PROJECTS', 'PULL REQUESTS']) {
+    const {l, b, r} = roaming(), angle = r.rail.stations.get(bay), arm = r.arms[1]
+    atBay(r, b, bay); run(r, 1.2); runTo(r, arm, PHASE.CARRY); run(r, 0.2)
+    const pose = r.pose(), plug = pose.cords.get(arm.job.cord), own = arm.hand.map((v, i) => v - l.robot.grip[i]), room = r.rail.toRoom(angle, own)
+    expect(pose.swing, 'the view turns the robot by this').toBe(angle)
+    expect(plug.held).toBe(true)
+    plug.p.forEach((v, i) => expect(v).toBeCloseTo(room[i], 9))
+    expect(plug.q).toEqual(r.rail.quat(angle))
+    expect(Math.hypot(plug.p[0] - own[0], plug.p[2] - own[2]), 'and not where a robot at the centre would hold it').toBeGreaterThan(2)
+    // the plug is in front of the bay's panel, a little off it: on the bay's own side of the room
+    expect(Math.sign(plug.p[0])).toBe(bay === 'PROJECTS' ? -1 : 1)
+  }
+})
+it('at a side bay the head turns to a line as the robot sees it, and not as the room does', () => {
+  for (const bay of ['PROJECTS', 'PULL REQUESTS']) for (const far of [-1, 1]) {
+    const {b, r} = roaming()
+    atBay(r, b, bay); run(r, 1.5)
+    // a line far to one side of the robot. In the room every line of the left bay is on the left.
+    const seenAt = id => r.rail.toRobot(r.place.angle, b.lines.get(id).p)[0]
+    const line = b.free(bay).filter(id => seenAt(id) * far > 0.9).at(-1), want = Math.max(-0.6, Math.min(0.6, -seenAt(line) * 0.34))
+    expect(Math.sign(want)).toBe(-far)
+    expect(r.send(line)).toBe(true)
+    run(r, 0.5)
+    const pose = r.pose()
+    expect(pose.head.yaw + pose.twist, `the head's turn to ${line}`).toBeCloseTo(want, 1)
+  }
 })

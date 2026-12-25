@@ -4,6 +4,7 @@
 import {Plane, Raycaster, Vector2, Vector3} from 'three'
 
 const REACH = .3                    // a click counts for the nearest free line within this distance on the panel
+const LABEL_EDGE = 8             // a label keeps this far from the borders of the picture, in pixels
 const SOCKET = .11                  // the radius of a socket's ring, for the ring that shows the keyboard's place
 const STEPS = {ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [1, 0], ArrowDown: [-1, 0]}     // row 0 is the bottom row
 
@@ -27,7 +28,12 @@ export function createInput({canvas, stage, board, robot, bays, list, said}) {
   // The robot plugs a cord in every second or two. The page says only the plugs that the visitor asked for,
   // so that a screen reader is not talked over without end. The robot marks those plugs.
   const ask = line => robot.send(line.id)
-  robot.on(event => { if (!disposed && event.type === 'plugged' && event.asked) say(event.said) })
+  robot.on(event => {
+    if (disposed) return
+    if (event.type === 'plugged' && event.asked) say(event.said)
+    // the side bays went out of the picture before the robot could take a plug for the line
+    if (event.type === 'dropped') say(`Line ${number(board.lines.get(event.line))} is out of the picture now, and has no cord`)
+  })
 
   // ---------- the bays ----------
   // For each bay: its lines, the plane of its front, the direction along it, and a grid of buttons.
@@ -115,11 +121,13 @@ export function createInput({canvas, stage, board, robot, bays, list, said}) {
     update() {
       const button = document.activeElement, line = board.lines.get(button?.dataset?.line)
       if (!line || buttons.get(line.id) !== button) return
-      const w = canvas.clientWidth, h = canvas.clientHeight, [ax, ay, az] = panelOf(line).along
+      const w = canvas.clientWidth, h = canvas.clientHeight, [ax, ay, az] = panelOf(line).along, half = button.offsetWidth / 2
       v.set(line.p[0], line.p[1], line.p[2]).project(stage.camera)
       const x = (v.x + 1) / 2 * w, y = (1 - v.y) / 2 * h
       v.set(line.p[0] + ax, line.p[1] + ay, line.p[2] + az).project(stage.camera)
-      button.style.setProperty('--x', `${x.toFixed(1)}px`); button.style.setProperty('--y', `${y.toFixed(1)}px`)
+      // the label of a line at the border of the picture moves inside it; its ring stays on the socket
+      const dx = Math.min(w - LABEL_EDGE - half, Math.max(LABEL_EDGE + half, x)) - x
+      button.style.setProperty('--x', `${x.toFixed(1)}px`); button.style.setProperty('--y', `${y.toFixed(1)}px`); button.style.setProperty('--dx', `${dx.toFixed(1)}px`)
       button.style.setProperty('--r', `${Math.max(12, ((v.x + 1) / 2 * w - x) * 1.45).toFixed(1)}px`)
     },
     /**

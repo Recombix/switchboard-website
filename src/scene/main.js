@@ -53,7 +53,7 @@ export async function startLive(canvas, ui, {signal, onSlow, frozen = false} = {
   const fixed = seeded(5); let live = false
   const random = () => live ? Math.random() : fixed()
   const board = createBoard(layout), robot = createRobot(board, layout, {random})
-  // a cord of a side bay stays in the line that the layout gives it; a cord of the AGENTS bay starts in a line on its own side
+  // a cord of a side bay starts in the line that the layout gives it; a cord of the AGENTS bay starts in a line on its own side
   for (const c of layout.cords) {
     if (c.line) { board.plug(c.id, c.line); continue }
     const free = board.free('AGENTS').filter(id => { const x = board.lines.get(id).p[0]; return Math.sign(x + .001 * c.side) === c.side && Math.abs(x) < 1.7 })

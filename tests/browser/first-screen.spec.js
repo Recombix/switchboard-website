@@ -509,7 +509,21 @@ test.describe('in a window that shows the whole board', () => {
     await live(page)
     expect(await page.evaluate(() => window.__exchange.sides)).toBe(true)
     await page.evaluate(() => { const x = window.__exchange; x.byBay = {}; x.robot.on(e => { if (e.type === 'plugged') x.byBay[e.bay] = (x.byBay[e.bay] ?? 0) + 1 }) })
+    // where the stool and a shoulder are drawn, read from the scene itself
+    const drawn = () => page.evaluate(() => {
+      const x = window.__exchange, v = x.stage.camera.position.clone(), at = name => { x.stage.scene.getObjectByName(name).getWorldPosition(v); return [v.x, v.y, v.z] }
+      const {angle} = x.robot.place, arm = at('UpperArm')
+      return {angle, stool: at('Stool'), arm, roots: x.robot.pose().arms.map(a => x.robot.rail.toRoom(angle, a.root))}
+    })
+    const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
+    const first = await drawn()
+    expect(first.angle).toBe(0)
     await stoolAt(page, 'PROJECTS')
+    const there = await drawn(), want = await page.evaluate(p => window.__exchange.robot.rail.toRoom(window.__exchange.robot.place.angle, p), first.stool)
+    expect(there.angle).toBeCloseTo(-0.47, 5)
+    expect(far(there.stool, want), 'the stool is drawn where the rules put it').toBeLessThan(0.01)
+    expect(far(there.stool, first.stool), 'which is not where it was').toBeGreaterThan(2.5)
+    expect(Math.min(...there.roots.map(r => far(r, there.arm))), 'and an arm is drawn at its shoulder there').toBeLessThan(0.01)
     // the whole robot is in the picture there: its shoulders, 1.25 to each side of the seat
     const edges = await page.evaluate(() => {
       const x = window.__exchange, {angle} = x.robot.place, [, , z] = x.layout.robot.seat
@@ -572,7 +586,19 @@ test.describe('in a window that shows the whole board', () => {
     for (const start of [/^PROJECTS-\d\d$/, /^AGENTS-\d\d$/, /^PULL REQUESTS-\d\d$/]) { await page.keyboard.press('Tab'); expect(await focused(page), 'Tab stops once at each grid').toMatch(start) }
     await page.keyboard.press('Tab')
     expect(await focused(page), 'and then leaves the lines').toBe('pause')
-    for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+Tab')
+    // the label of a line at the border of the picture is whole, and its ring is on the socket
+    await page.keyboard.press('Shift+Tab')
+    for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowUp')
+    await page.keyboard.press('End')
+    expect(await focused(page), 'the top row of the right bay, at its right end').toBe('PULL REQUESTS-35')
+    await page.waitForTimeout(400)
+    const edge = page.locator('#lines button[data-line="PULL REQUESTS-35"]'), [label, at] = [await edge.boundingBox(), await where(page, 'PULL REQUESTS-35')]
+    const ring = await edge.evaluate(b => { const s = getComputedStyle(b, '::after'), box = b.getBoundingClientRect(); return box.left + parseFloat(s.left) + parseFloat(s.marginLeft) + parseFloat(s.width) / 2 + parseFloat(s.borderLeftWidth) })
+    expect(label.x + label.width, 'the label is inside the picture').toBeLessThanOrEqual(1728 - 8 + 1)
+    expect(at.x - (label.x + label.width / 2), 'it moved to the left for that').toBeGreaterThan(5)
+    expect(at.y - (label.y + label.height), 'and it is above the socket').toBeGreaterThan(0)
+    expect(Math.abs(ring - at.x), 'the ring stays on the socket').toBeLessThan(4)
+    for (let i = 0; i < 2; i++) await page.keyboard.press('Shift+Tab')
     for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowUp')
     await page.keyboard.press('Home')
     expect(await focused(page), 'the top row of the left bay, at its left end').toBe('PROJECTS-29')
@@ -622,11 +648,21 @@ test.describe('in a window that shows the whole board', () => {
     console.log(`"Sit at the board" with the robot at a side bay: it is back at the centre after ${Math.round(back)} ms`)
     expect(back, 'the robot is back within 2 seconds').toBeLessThanOrEqual(2000)
     expect(await page.evaluate(() => { const x = window.__exchange; return x.robot.send(x.board.free('PROJECTS')[0]) }), 'a side line takes no cord now').toBe(false)
-    // a click where a side line is in the picture does nothing: the robot stays for longer than it works at the centre by itself
+    // a click on a side line that the near view shows does nothing, and the robot stays for longer than it works at the centre by itself
+    await page.waitForTimeout(1200)                                // the view has moved in
+    const shown = await page.evaluate(() => {
+      const x = window.__exchange, v = x.stage.camera.position.clone()
+      return x.board.free('PULL REQUESTS').concat(x.board.free('PROJECTS')).find(id => { v.set(...x.board.lines.get(id).p).project(x.stage.camera); return Math.abs(v.x) < .93 && Math.abs(v.y) < .8 })
+    })
+    expect(shown, 'the near view shows a free line of a side bay').toMatch(/^(PROJECTS|PULL REQUESTS)-\d\d$/)
+    const p = await where(page, shown), before = await page.locator('#said').textContent()
     await page.evaluate(() => { const x = window.__exchange; x.left = false; const watch = () => { if (x.robot.place.at !== 'AGENTS') x.left = true; if (window.__exchange === x) requestAnimationFrame(watch) }; watch() })
+    await page.mouse.click(p.x, p.y)
     await page.waitForTimeout(9000)
     expect(await page.evaluate(() => window.__exchange.left), 'the robot stays at the centre in the near view').toBe(false)
-    expect(await page.evaluate(() => { const x = window.__exchange; return [...x.board.cords.values()].every(c => c.line && x.board.lines.get(c.line).bay === c.bay) || x.robot.arms.some(a => a.job) }), 'no cord is lost').toBe(true)
+    expect(await isFree(page, shown), 'the side line took no cord').toBe(true)
+    expect(await page.locator('#said').textContent(), 'and the page said nothing new').toBe(before)
+    expect(await page.evaluate(() => window.__exchange.robot.pose().cords.size), 'every cord is in a line or in a hand').toBe(14)
     await page.locator('#seat').click()
     expect(await page.evaluate(() => window.__exchange.sides), 'a step back opens the side bays again').toBe(true)
     await expect(page.getByRole('grid')).toHaveCount(3)
@@ -657,11 +693,16 @@ test.describe('in a window that shows the whole board', () => {
     const said = await open(page)
     await live(page)
     await page.keyboard.press('Tab')
-    expect(await focused(page)).toMatch(/^PROJECTS-\d\d$/)
+    const asked = await focused(page)
+    expect(asked).toMatch(/^PROJECTS-\d\d$/)
+    await page.keyboard.press('Enter')                             // the robot starts for this line, and then the window gets narrower
     await page.setViewportSize({width: 1440, height: 900})
     await page.waitForFunction(() => window.__exchange.sides === false, null, {timeout: 3000})
     await expect(page.getByRole('grid')).toHaveCount(1)
     expect(await focused(page), 'the focus goes to the AGENTS bay when its grid goes away').toMatch(/^AGENTS-\d\d$/)
+    await expect(page.locator('#said'), 'the page says that the line was dropped').toHaveText(`Line ${Number(asked.slice(-2))} is out of the picture now, and has no cord`)
+    await page.waitForTimeout(2500)
+    expect(await isFree(page, asked)).toBe(true)
     await page.setViewportSize({width: 1728, height: 1000})
     await page.waitForFunction(() => window.__exchange.sides === true, null, {timeout: 3000})
     await expect(page.getByRole('grid')).toHaveCount(3)

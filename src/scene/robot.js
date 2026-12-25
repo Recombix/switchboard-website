@@ -60,7 +60,7 @@ export function createRobot(board, layout, {random = Math.random} = {}) {
   const R = layout.robot, GRIP = R.grip, listeners = [], rail = createRail(layout)
   const bays = new Map(layout.bays.map(b => [b.name, b])), sides = layout.bays.filter(b => b.name !== HOME).map(b => b.name)
   // Each line as the robot sees it from the station of the line's own bay: the side of the body that it is on gives the arm.
-  // The middle column is at 0 but for the rounding of the layout, and goes to the right arm: columns are 0.3 apart.
+  // The middle column is at 0 but for the rounding of the layout, and goes to the right arm: columns are 0.4 apart or more.
   const own = new Map([...board.lines.values()].map(l => [l.id, rail.toRobot(rail.stations.get(l.bay), l.p)]))
   const sideOf = id => own.get(id)[0] < -1e-3 ? -1 : 1
   const number = id => Number(id.slice(-2))
@@ -239,12 +239,13 @@ export function createRobot(board, layout, {random = Math.random} = {}) {
   /**
    * The visitor waits for the robot at another bay: the hands get free, and then the stool goes. An arm that reaches
    * for a plug lets it be, and a hand that holds a plug finishes faster (see step).
+   * `newer` says that a newer click is the cause: a plug in a hand then goes in as one of the robot's own.
    */
-  function leave(bay, line) {
+  function leave(bay, line, newer) {
     for (const arm of arms) {
       arm.waiting = null
       if (!arm.job) continue
-      arm.job.asked = false
+      if (newer) arm.job.asked = false
       if (arm.job.cord && arm.phase === PHASE.REACH) retreat(arm)
     }
     place.goal = {bay, line, asked: true}
@@ -253,7 +254,7 @@ export function createRobot(board, layout, {random = Math.random} = {}) {
   /** The visitor asks for a line of a bay that the stool is not at. */
   function away(line) {
     if (line.reservedBy) return false
-    leave(line.bay, line.id)
+    leave(line.bay, line.id, true)
     return true
   }
 
@@ -283,15 +284,21 @@ export function createRobot(board, layout, {random = Math.random} = {}) {
 
   /**
    * Lets the robot go to the side bays, or keeps it at the centre. The page turns this on while the side bays are in
-   * the picture. When it goes off, the visitor has moved in to the centre bay: the robot comes back as fast as for a
-   * click there, and a line of a side bay that was asked for is dropped.
+   * the picture. When it goes off, the visitor has moved in to the centre bay, and the robot comes back as fast as for
+   * a click there. A line of the centre bay that waits for the stool is kept. A plug for the visitor that is in a hand
+   * goes in first. A line of a side bay that has no plug in a hand yet is dropped, and a 'dropped' event names it.
    */
   function roam(on) {
     if (Boolean(on) === place.roam) return
     place.roam = Boolean(on)
     if (on) { place.stay = Math.max(place.stay, 3); return }
-    if (place.at !== HOME) leave(HOME)
-    else place.goal = null
+    const waits = place.goal?.line, kept = waits && board.lines.get(waits).bay === HOME ? waits : undefined
+    const lost = [waits]
+    if (place.at !== HOME) {
+      for (const arm of arms) lost.push(arm.waiting, arm.job?.asked && arm.phase === PHASE.REACH ? arm.job.line : null)
+      leave(HOME, kept, false)
+    } else place.goal = null                                   // a trip to a side bay that has not started
+    for (const line of lost) if (line && line !== kept) for (const fn of listeners) fn({type: 'dropped', line})
   }
 
   /** Where everything is now, for the view to draw. Plugs are in the room; the arms are in the robot's frame. */
