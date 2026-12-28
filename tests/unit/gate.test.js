@@ -1,5 +1,5 @@
 import {expect, it} from 'vitest'
-import {canRunLive, createJudge, isSlow, within} from '../../src/site/gate-rules.js'
+import {canRunLive, createJudge, isSlow, soon, within} from '../../src/site/gate-rules.js'
 
 const able = {webgl2: true, finePointer: true, hover: true, width: 1440, reducedMotion: false, saveData: false}
 
@@ -91,4 +91,21 @@ it('fails with the signal\'s reason when the promise never ends', async () => {
   stop.abort(new Error('too long'))
   await expect(wait).rejects.toThrow('too long')
   await expect(within(new Promise(() => {}), stop.signal)).rejects.toThrow('too long')
+})
+
+// ---------- a wait with a time limit that never fails ----------
+it('gives the value of a wait that ends in time', async () => {
+  expect(await soon(Promise.resolve(7), 50)).toBe(7)
+  expect(await soon(7, 50), 'a plain value is a wait that has ended').toBe(7)
+})
+it('gives nothing for a wait that takes longer than the limit, at the limit', async () => {
+  const t0 = performance.now()
+  expect(await soon(new Promise(() => {}), 30)).toBeUndefined()            // WebKit's wait for a font that failed never ends
+  expect(performance.now() - t0).toBeGreaterThanOrEqual(25)
+  expect(performance.now() - t0).toBeLessThan(500)
+})
+it('gives nothing for a wait that fails, and does not wait for the limit', async () => {
+  const t0 = performance.now()
+  expect(await soon(Promise.reject(new Error('no')), 5000)).toBeUndefined()
+  expect(performance.now() - t0).toBeLessThan(500)
 })

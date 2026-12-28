@@ -1,6 +1,6 @@
 // Starts the live scene: loads the models, makes the board, the robot, the stage and the view, and runs the frame loop.
 import {MathUtils, Vector3} from 'three'
-import {within} from '../site/gate-rules.js'
+import {soon, within} from '../site/gate-rules.js'
 import {loadModels} from './assets.js'
 import {createBoard} from './board.js'
 import {createInput} from './input.js'
@@ -15,6 +15,9 @@ import {createView} from './view.js'
  * so that the still comes to life without a jump.
  */
 export const STILL_AT = 6
+
+/** Milliseconds that the start waits for a font. After that the lettering is drawn in the system font. */
+const FONT_WAIT = 3000
 
 const {clamp, lerp} = MathUtils, ease = t => t * t * (3 - 2 * t)
 
@@ -44,8 +47,9 @@ function createRig(camera) {
  */
 export async function startLive(canvas, ui, {signal, onSlow, frozen = false} = {}) {
   const materials = createMaterials()
-  // a font that does not arrive is not a reason to stay on the still: the lettering is then drawn in the system font
-  const font = face => document.fonts.load(face).catch(() => {})
+  // A font that does not arrive is not a reason to stay on the still: the lettering is then drawn in the system font.
+  // The wait has a limit, because the wait for a font that failed never ends in WebKit.
+  const font = face => soon(document.fonts.load(face), FONT_WAIT)
   const [{parts, layout}] = await Promise.all([loadModels(materials, {signal}), font('900 100px Overpass'), font('800 40px Overpass')])
   signal?.throwIfAborted()
   performance.mark('exchange:loaded')
