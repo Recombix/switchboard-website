@@ -23,7 +23,7 @@ The design is in [`docs/specs/2026-12-23-the-exchange-website-spec.md`](docs/spe
 | `npm test` | Unit tests: the board, the robot's rules, the gate, the camera positions, the model files. No browser. |
 | `npm run check:models` | Checks the model files against the names the scene expects and the size budgets. |
 | `npm run check:build` | Checks the built site against the code and first-still budgets. Run it after `npm run build`. |
-| `npm run test:browser` | Browser tests: clicks, the keyboard, the time limits, the frame rate and every fallback, in Chromium, WebKit and Firefox. Then Lighthouse's accessibility check, which must score 95 or more: on a phone, on a desktop, and in a wide window where the side bays are open. They build the site first. They need a graphics card, so they run on a Mac and not in the Netlify build. `npx playwright test --project webkit` runs one browser. |
+| `npm run test:browser` | Browser tests: clicks, the keyboard, the time limits and the fallbacks, in Chromium, WebKit and Firefox. The test of the frame rate on a sharp screen and the test with no 3D run in Chromium only. Then Lighthouse's accessibility check, which must score 95 or more: on a phone, on a desktop, and in a wide window where the side bays are open. They build the site first. They need a graphics card, so they run on a Mac and not in the Netlify build. `npx playwright test --project webkit` runs one browser. |
 | `npm run check:lighthouse` | Lighthouse's accessibility check alone. Run it after `npm run build`. |
 | `npm run models` | Builds the models in Blender and packs them into `public/models/`. `npm run models -- robot` builds one file. |
 | `npm run stills` | Builds the site and takes the stills in `public/stills/` from it: one for each range of window shapes, and the picture for link previews. Build again after it. |
@@ -51,7 +51,7 @@ The browser tests run in Playwright's Chromium, WebKit and Firefox. WebKit and F
 
 A browser saves the shaders that it has made. The first visit of a computer to the site has none, and the start of the live scene takes much longer then: about 4 to 11 seconds on an M1 Pro, against about 1 second on later visits. The first run of the browser tests on a computer is such a visit, and a test can go past its time limit there. Run them again.
 
-The start of the live scene leaves timing marks, which `performance.getEntriesByType('mark')` lists in any browser's console: `exchange:go` (the gate starts the scene), `exchange:loaded` (the models and the fonts are there), `exchange:stage` (the renderer and the reflections are made), `exchange:view` (the scene is built), `exchange:compiled` (the shader programs are made) and `exchange:frame` (the first frame is drawn).
+The start of the live scene leaves timing marks, which `performance.getEntriesByType('mark')` lists in any browser's console: `exchange:go` (the gate starts the scene), `exchange:loaded` (the models and the fonts are there), `exchange:stage` (the renderer and the reflections are made), `exchange:view` (the scene is built), `exchange:compiled` (the shader programs are made; Firefox makes them later, in the first frame, so its time for them is between this mark and the next) and `exchange:frame` (the first frame is drawn).
 
 ## Hosting
 
