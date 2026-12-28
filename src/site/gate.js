@@ -13,8 +13,8 @@ function environment() {
   const mq = query => matchMedia(query).matches
   let webgl2 = false
   try {
-    const gl = document.createElement('canvas').getContext('webgl2')
-    webgl2 = Boolean(gl); gl?.getExtension('WEBGL_lose_context')?.loseContext()
+    // The test context is left for the browser to free. Thrown away by hand, it makes Firefox print a warning on every visit.
+    webgl2 = Boolean(document.createElement('canvas').getContext('webgl2'))
   } catch { /* no 3D */ }
   return {
     webgl2, finePointer: mq('(pointer: fine)'), hover: mq('(hover: hover)'), width: innerWidth,
@@ -50,7 +50,9 @@ async function goLive() {
     live = await startLive(canvas, ui, {signal: mine.signal, frozen: FROZEN, onSlow: () => { offerPlay = false; toStill() }})
     if (pausedWhenLost) { live.pause(); show('paused') } else show(FROZEN ? 'frozen' : 'live')
   } catch (error) {
-    console.warn(`The live scene did not start: ${error?.message ?? error}`)
+    // a download that the signal stopped fails with the browser's own words in WebKit, so the signal's reason is asked first
+    const why = mine.signal.aborted ? mine.signal.reason : error
+    console.warn(`The live scene did not start: ${why?.message ?? why}`)
     toStill()
   } finally { clearTimeout(timer); attempt = null; pausedWhenLost = false }
 }
