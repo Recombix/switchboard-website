@@ -311,6 +311,8 @@ test('a lamp heats when its line gets a cord, and cools more slowly when the cor
   const seen = await page.evaluate(() => new Promise(done => {
     const x = window.__exchange, lamps = x.view.lamps, seen = {heating: 0, cooling: 0, wrong: []}, t0 = performance.now(), changed = new Map()
     x.board.on(event => changed.set(event.line, performance.now()))
+    // The scene starts in the middle of the robot's work, so a lamp can be on its way already: its line changed before this watch began.
+    for (const line of x.board.lines.values()) if (lamps.level(line.id) !== (line.lamp !== 'off' ? 1 : 0)) changed.set(line.id, t0)
     const frame = () => {
       const now = performance.now()
       for (const line of x.board.lines.values()) {
