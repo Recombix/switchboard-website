@@ -92,6 +92,22 @@ export function createStage(canvas, {onSlow = () => {}, grain = true} = {}) {
     triangles = renderer.info.render.triangles
   }
 
+  /**
+   * Makes the scene's programs before the first frame, off the main thread where the browser can. The scene is drawn into
+   * a picture for the effects, and the library makes a different program for that picture than for the screen. So the
+   * programs are made with that picture as the place to draw: made for the screen, they are never used, and the first
+   * frame then makes every program again while the page waits.
+   * @returns {Promise<void>} it settles when the programs are ready
+   */
+  function compile() {
+    const before = renderer.getRenderTarget()
+    renderer.setRenderTarget(smooth?.target ?? composer.readBuffer)
+    // a browser that cannot make programs in parallel makes them here, and the library has a warning for the other call
+    const ready = renderer.extensions.has('KHR_parallel_shader_compile') ? renderer.compileAsync(scene, camera) : Promise.resolve(renderer.compile(scene, camera))
+    renderer.setRenderTarget(before)                            // the library has made every program by now; the wait is for the graphics card
+    return ready.then(() => {})
+  }
+
   function frame(now) {
     handle = requestAnimationFrame(frame)
     const raw = last < 0 ? 0 : Math.max(0, (now - last) / 1000), dt = Math.min(.04, raw); last = now; clock += dt; frames++   // a frame's time can be before the call that started the loop
@@ -119,7 +135,7 @@ export function createStage(canvas, {onSlow = () => {}, grain = true} = {}) {
   }
   size()
   return {
-    scene, camera, renderer, size, start, stop, render, setQuality, dispose,
+    scene, camera, renderer, size, start, stop, render, compile, setQuality, dispose,
     /** Runs fn(dt, clock) before each frame is drawn. */
     each: fn => { jobs.push(fn) },
     /** Runs the frame jobs for a number of seconds without drawing, in steps of 1/60 second: for a still that is the same on every run. */

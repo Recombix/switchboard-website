@@ -1,5 +1,5 @@
-import {expect, it} from 'vitest'
-import {canRunLive, createJudge, isSlow, within} from '../../src/site/gate-rules.js'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+import {canRunLive, createJudge, isSlow, soon, why, within} from '../../src/site/gate-rules.js'
 
 const able = {webgl2: true, finePointer: true, hover: true, width: 1440, reducedMotion: false, saveData: false}
 
@@ -91,4 +91,42 @@ it('fails with the signal\'s reason when the promise never ends', async () => {
   stop.abort(new Error('too long'))
   await expect(wait).rejects.toThrow('too long')
   await expect(within(new Promise(() => {}), stop.signal)).rejects.toThrow('too long')
+})
+
+// ---------- a wait with a time limit that never fails ----------
+it('gives the value of a wait that ends in time', async () => {
+  expect(await soon(Promise.resolve(7), 50)).toBe(7)
+  expect(await soon(7, 50), 'a plain value is a wait that has ended').toBe(7)
+})
+describe('with a clock that the test moves', () => {
+  beforeEach(() => { vi.useFakeTimers() })
+  afterEach(() => { vi.useRealTimers() })
+  it('gives nothing for a wait that takes longer than the limit, at the limit', async () => {
+    let ended = false
+    const wait = soon(new Promise(() => {}), 3000).then(value => { ended = true; return value })    // WebKit's wait for a font that failed never ends
+    await vi.advanceTimersByTimeAsync(2999)
+    expect(ended, 'not before the limit').toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(ended, 'at the limit').toBe(true)
+    expect(await wait).toBeUndefined()
+  })
+  it('gives nothing for a wait that fails, and does not wait for the limit', async () => {
+    expect(await soon(Promise.reject(new Error('no')), 5000)).toBeUndefined()      // no time has passed on the test's clock
+    expect(vi.getTimerCount(), 'and it leaves no timer').toBe(0)
+  })
+})
+
+// ---------- why a start failed ----------
+it('says the reason of the stop when the failure is the stop itself', () => {
+  const stop = new AbortController(), reason = new Error('it took too long to load'); stop.abort(reason)
+  expect(why(reason, stop.signal), 'our own wait ends with the reason').toBe(reason)
+  const browsers = Object.assign(new Error('Fetch is aborted'), {name: 'AbortError'})
+  expect(why(browsers, stop.signal), "a download that was stopped fails with the browser's words").toBe(reason)
+})
+it('says the failure itself when the start was not stopped, or when something else failed after the stop', () => {
+  const fault = new Error('models: the robot has no part Head')
+  expect(why(fault, new AbortController().signal)).toBe(fault)
+  const stop = new AbortController(); stop.abort(new Error('it took too long to load'))
+  expect(why(fault, stop.signal), 'a fault that shows after the stop is still the fault').toBe(fault)
+  expect(why(Object.assign(new Error('The user aborted a request.'), {name: 'AbortError'}), new AbortController().signal).message, 'a stop that is not ours').toBe('The user aborted a request.')
 })

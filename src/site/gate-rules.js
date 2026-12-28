@@ -22,6 +22,30 @@ export function within(promise, signal) {
   })])
 }
 
+/**
+ * A wait with a time limit that never fails: for something that the scene can start without.
+ * @param {Promise<T> | T} promise
+ * @param {number} ms the limit, in milliseconds
+ * @returns {Promise<T | undefined>} the promise's value; undefined when it fails or takes longer than the limit
+ * @template T
+ */
+export function soon(promise, ms) {
+  let timer
+  const limit = new Promise(done => { timer = setTimeout(done, ms) })
+  return Promise.race([Promise.resolve(promise).catch(() => {}), limit]).finally(() => clearTimeout(timer))
+}
+
+/**
+ * Why a start failed. A download that the signal stopped fails with the browser's own words, so the signal's reason is
+ * given for it. Any other failure is given as it is, also when it shows after the stop.
+ * @param {unknown} error what the start failed with
+ * @param {AbortSignal} signal the signal that can stop the start
+ */
+export function why(error, signal) {
+  const stopped = signal.aborted && (error === signal.reason || error?.name === 'AbortError')
+  return stopped ? signal.reason : error
+}
+
 const WINDOW = 2            // seconds of frames that a decision is made from
 const WARM_UP = 1.5         // the first frames after a start fill the graphics card, and say nothing about the device
 const STEP_DOWN_FPS = 45    // under this rate the picture loses one quality step

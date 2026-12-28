@@ -1,5 +1,5 @@
 // The page's entry script. It decides between the still and the live scene, and swaps them.
-import {canRunLive, within} from './gate-rules.js'
+import {canRunLive, why, within} from './gate-rules.js'
 
 const LIMIT = 10000                 // milliseconds that the live scene has to load; after that the still stays
 const FROZEN = new URLSearchParams(location.search).has('still')      // the stills script asks for the still's own frame, on any window
@@ -13,8 +13,8 @@ function environment() {
   const mq = query => matchMedia(query).matches
   let webgl2 = false
   try {
-    const gl = document.createElement('canvas').getContext('webgl2')
-    webgl2 = Boolean(gl); gl?.getExtension('WEBGL_lose_context')?.loseContext()
+    // The test context is left for the browser to free. Thrown away by hand, it makes Firefox print a warning on every visit.
+    webgl2 = Boolean(document.createElement('canvas').getContext('webgl2'))
   } catch { /* no 3D */ }
   return {
     webgl2, finePointer: mq('(pointer: fine)'), hover: mq('(hover: hover)'), width: innerWidth,
@@ -43,13 +43,15 @@ async function goLive() {
   if (live || attempt) return
   const mine = attempt = new AbortController(), timer = setTimeout(() => mine.abort(new Error('it took too long to load')), LIMIT)
   canvas.hidden = false                                  // the scene needs the canvas's size; the still shows through until the first frame is ready
+  performance.mark('exchange:go')
   try {
     const {startLive} = await within(import('../scene/main.js'), mine.signal)
     const ui = {seat, cards: [...document.querySelectorAll('.card')], list: lines, said: $('said')}
     live = await startLive(canvas, ui, {signal: mine.signal, frozen: FROZEN, onSlow: () => { offerPlay = false; toStill() }})
     if (pausedWhenLost) { live.pause(); show('paused') } else show(FROZEN ? 'frozen' : 'live')
   } catch (error) {
-    console.warn(`The live scene did not start: ${error?.message ?? error}`)
+    const cause = why(error, mine.signal)
+    console.warn(`The live scene did not start: ${cause?.message ?? cause}`)
     toStill()
   } finally { clearTimeout(timer); attempt = null; pausedWhenLost = false }
 }
