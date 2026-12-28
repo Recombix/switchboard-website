@@ -1,10 +1,11 @@
 // Every case in which the visitor gets the still and not the live scene, and the way between the two.
 import {expect, test} from '@playwright/test'
+import {browserOf, ours} from './browsers.js'
 
 /** Opens the page and collects the console's errors and warnings, and the addresses that the page asks for. */
 async function open(page, path = '/') {
   const said = [], asked = []
-  page.on('console', m => { if (['error', 'warning'].includes(m.type())) said.push(`${m.type()}: ${m.text()}`) })
+  page.on('console', m => { if (['error', 'warning'].includes(m.type()) && ours(m.text(), browserOf(page))) said.push(`${m.type()}: ${m.text()}`) })
   page.on('pageerror', e => said.push(`page error: ${e.message}`))
   page.on('request', r => asked.push(new URL(r.url()).pathname))
   await page.goto(path)

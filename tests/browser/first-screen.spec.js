@@ -1,20 +1,22 @@
 import {expect, test} from '@playwright/test'
+import {browserOf, nextControl, ours} from './browsers.js'
 
 /** Opens the page and collects what the console says. */
 async function open(page, path = '/') {
   const said = []
-  page.on('console', m => { if (['error', 'warning'].includes(m.type())) said.push(`${m.type()}: ${m.text()}`) })
+  page.on('console', m => { if (['error', 'warning'].includes(m.type()) && ours(m.text(), browserOf(page))) said.push(`${m.type()}: ${m.text()}`) })
   page.on('pageerror', e => said.push(`page error: ${e.message}`))
   await page.goto(path)
   return said
 }
 const live = page => page.waitForFunction(() => window.__exchange && document.getElementById('scene').classList.contains('on'), null, {timeout: 10000})
 
-test('the live scene starts, with no error or warning in the console', async ({page}) => {
+test('the live scene starts, with no error or warning in the console', async ({page, browserName}) => {
   const said = await open(page)
   await live(page)
   await expect(page.locator('#scene')).toBeVisible()
-  const first = await page.evaluate(() => ({triangles: window.__exchange.stage.triangles, plugged: window.__exchange.plugged, gpu: (() => { const gl = window.__exchange.stage.renderer.getContext(), x = gl.getExtension('WEBGL_debug_renderer_info'); return x ? gl.getParameter(x.UNMASKED_RENDERER_WEBGL) : 'unknown' })()}))
+  // Firefox gives the card's name with the plain question, and has a warning for the extension that the others need
+  const first = await page.evaluate(plain => ({triangles: window.__exchange.stage.triangles, plugged: window.__exchange.plugged, gpu: (() => { const gl = window.__exchange.stage.renderer.getContext(), x = plain ? null : gl.getExtension('WEBGL_debug_renderer_info'); return plain ? gl.getParameter(gl.RENDERER) : x ? gl.getParameter(x.UNMASKED_RENDERER_WEBGL) : 'unknown' })()}), browserName === 'firefox')
   console.log('graphics:', first.gpu, '| triangles in a frame:', first.triangles)
   expect(first.triangles).toBeGreaterThan(100000)
   await page.waitForTimeout(4000)
@@ -135,7 +137,7 @@ test('a line of a side bay does not take a click', async ({page}) => {
   expect(await page.evaluate(id => { const x = window.__exchange, line = x.board.lines.get(id); return {cord: line.cord, reservedBy: line.reservedBy, wanted: x.robot.arms.some(a => a.job?.line === id || a.waiting === id)} }, id)).toEqual({cord: null, reservedBy: null, wanted: false})
 })
 
-test('the keyboard reaches the lines, moves between them and plugs a cord in', async ({page}) => {
+test('the keyboard reaches the lines, moves between them and plugs a cord in', async ({page, browserName}) => {
   const said = await open(page)
   await live(page)
   const focused = () => page.evaluate(() => document.activeElement?.dataset?.line ?? document.activeElement?.id ?? '')
@@ -180,7 +182,7 @@ test('the keyboard reaches the lines, moves between them and plugs a cord in', a
   await expect(button).toHaveAttribute('aria-disabled', 'true')
   await page.keyboard.press('Enter')
   await expect(page.locator('#said')).toHaveText(`Line ${n} is in use`)
-  await page.keyboard.press('Tab')
+  await page.keyboard.press(nextControl(browserName))
   expect(await focused(), 'the next Tab leaves the lines').toBe('pause')
   await expect(page.locator('#keys')).toBeHidden()
   // Pause and Play take each other's place, and the keyboard keeps its place with them
@@ -258,13 +260,14 @@ test('the scene follows the window when its shape changes', async ({page}) => {
   const said = await open(page)
   await live(page)
   const camera = () => page.evaluate(() => { const {camera, renderer} = window.__exchange.stage; return {fov: camera.fov, aspect: Math.round(camera.aspect * 100) / 100, width: renderer.domElement.width, height: renderer.domElement.height} })
-  expect(await camera()).toEqual({fov: 30, aspect: 1.6, width: 1440, height: 900})
+  const sharp = await page.evaluate(() => Math.min(devicePixelRatio, 2))          // the picture has up to two pixels for each point of a sharp screen
+  expect(await camera()).toEqual({fov: 30, aspect: 1.6, width: 1440 * sharp, height: 900 * sharp})
   await page.setViewportSize({width: 1000, height: 1000})
   await page.waitForFunction(() => window.__exchange.stage.camera.fov === 46, null, {timeout: 3000})
-  expect(await camera(), 'a window that is not wide gets the tall camera').toEqual({fov: 46, aspect: 1, width: 1000, height: 1000})
+  expect(await camera(), 'a window that is not wide gets the tall camera').toEqual({fov: 46, aspect: 1, width: 1000 * sharp, height: 1000 * sharp})
   await page.setViewportSize({width: 1440, height: 900})
   await page.waitForFunction(() => window.__exchange.stage.camera.fov === 30, null, {timeout: 3000})
-  expect(await camera()).toEqual({fov: 30, aspect: 1.6, width: 1440, height: 900})
+  expect(await camera()).toEqual({fov: 30, aspect: 1.6, width: 1440 * sharp, height: 900 * sharp})
   expect(said).toEqual([])
 })
 
@@ -470,6 +473,9 @@ test('a graphics card that cannot multisample the scene gets the filter on the f
   expect(said).toEqual([])
 })
 
+/** Firefox has a warning of its own for a picture that the card did not make. The two tests below make that fault. */
+const notMade = line => /checkFramebufferStatus: Framebuffer not complete/.test(line)
+
 test('a graphics card that offers samples and then does not make the picture for them goes to the filter', async ({page}) => {
   // the card lists its sample counts as usual, and then makes no storage for a multisampled picture of 16-bit floats
   await page.addInitScript(() => {
@@ -486,7 +492,7 @@ test('a graphics card that offers samples and then does not make the picture for
   expect(got.filter).toBe(true)
   expect(got.changes).toBe(true)
   expect(yellow(got.wall), `the scene is drawn: the wall is ${got.wall}`).toBe(true)
-  expect(said).toEqual([])
+  expect(said.filter(line => !notMade(line))).toEqual([])
 })
 
 test('the scene runs on with the filter after the graphics card fails to make the multisampled picture at a new size', async ({page}) => {
@@ -510,7 +516,7 @@ test('the scene runs on with the filter after the graphics card fails to make th
   expect(got.filter).toBe(true)
   expect(got.changes, 'the filter changes the picture').toBe(true)
   expect(yellow(got.wall), `the scene is drawn: the wall is ${got.wall}`).toBe(true)
-  expect(said).toEqual([])
+  expect(said.filter(line => !notMade(line))).toEqual([])
 })
 
 // ---------- the side bays ----------
@@ -595,7 +601,7 @@ test.describe('in a window that shows the whole board', () => {
     expect(said).toEqual([])
   })
 
-  test('each bay has its own grid for the keyboard, from left to right', async ({page}) => {
+  test('each bay has its own grid for the keyboard, from left to right', async ({page, browserName}) => {
     const said = await open(page)
     await live(page)
     const grids = page.getByRole('grid')
@@ -603,7 +609,7 @@ test.describe('in a window that shows the whole board', () => {
     expect(await grids.evaluateAll(all => all.map(g => [g.getAttribute('aria-label'), g.getAttribute('aria-describedby'), g.querySelectorAll('button').length, g.querySelectorAll('button[tabindex="0"]').length])))
       .toEqual([['Lines of the PROJECTS bay', 'keys', 35, 1], ['Lines of the AGENTS bay', 'keys', 55, 1], ['Lines of the PULL REQUESTS bay', 'keys', 35, 1]])
     for (const start of [/^PROJECTS-\d\d$/, /^AGENTS-\d\d$/, /^PULL REQUESTS-\d\d$/]) { await page.keyboard.press('Tab'); expect(await focused(page), 'Tab stops once at each grid').toMatch(start) }
-    await page.keyboard.press('Tab')
+    await page.keyboard.press(nextControl(browserName))
     expect(await focused(page), 'and then leaves the lines').toBe('pause')
     // the label of a line at the border of the picture is whole, and its ring is on the socket
     await page.keyboard.press('Shift+Tab')
