@@ -100,10 +100,11 @@ export function createStage(canvas, {onSlow = () => {}, grain = true} = {}) {
    * @returns {Promise<void>} it settles when the programs are ready
    */
   function compile() {
+    const before = renderer.getRenderTarget()
     renderer.setRenderTarget(smooth?.target ?? composer.readBuffer)
     // a browser that cannot make programs in parallel makes them here, and the library has a warning for the other call
     const ready = renderer.extensions.has('KHR_parallel_shader_compile') ? renderer.compileAsync(scene, camera) : Promise.resolve(renderer.compile(scene, camera))
-    renderer.setRenderTarget(null)
+    renderer.setRenderTarget(before)                            // the library has made every program by now; the wait is for the graphics card
     return ready.then(() => {})
   }
 
