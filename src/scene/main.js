@@ -18,6 +18,8 @@ export const STILL_AT = 6
 
 /** Milliseconds that the start waits for a font. After that the lettering is drawn in the system font. */
 const FONT_WAIT = 3000
+const FACES = ['900 100px Overpass', '800 40px Overpass']        // the lettering's two weights
+const lettersThere = () => FACES.every(face => document.fonts.check(face))
 
 const {clamp, lerp} = MathUtils, ease = t => t * t * (3 - 2 * t)
 
@@ -49,8 +51,8 @@ export async function startLive(canvas, ui, {signal, onSlow, frozen = false} = {
   const materials = createMaterials()
   // A font that does not arrive is not a reason to stay on the still: the lettering is then drawn in the system font.
   // The wait has a limit, because the wait for a font that failed never ends in WebKit.
-  const font = face => soon(document.fonts.load(face), FONT_WAIT)
-  const [{parts, layout}] = await Promise.all([loadModels(materials, {signal}), font('900 100px Overpass'), font('800 40px Overpass')])
+  const fonts = FACES.map(face => document.fonts.load(face))
+  const [{parts, layout}] = await Promise.all([loadModels(materials, {signal}), ...fonts.map(font => soon(font, FONT_WAIT))])
   signal?.throwIfAborted()
   performance.mark('exchange:loaded')
 
@@ -71,7 +73,7 @@ export async function startLive(canvas, ui, {signal, onSlow, frozen = false} = {
   performance.mark('exchange:stage')
   let seated = false
   const rig = createRig(stage.camera)
-  let onResize = () => {}, input = null
+  let onResize = () => {}, input = null, gone = false
   // The robot goes to the side bays, and their lines take a click, while every line of them is in the picture:
   // in the wide view of a window that is wide enough. In the near view and in a narrow window the robot keeps to the centre.
   const sideLines = layout.sockets.filter(s => s.bay !== 'AGENTS').map(s => s.p)
@@ -81,6 +83,7 @@ export async function startLive(canvas, ui, {signal, onSlow, frozen = false} = {
   }
   const onSeat = () => { seated = !seated; rig.near(seated); ui.seat.textContent = seated ? 'Step back' : 'Sit at the board'; document.body.classList.toggle('near', seated); setSides() }
   function dispose() {
+    gone = true
     stage.dispose(); input?.dispose(); removeEventListener('resize', onResize); ui.seat.removeEventListener('click', onSeat)
     if (seated) onSeat()
     for (const card of ui.cards) card.hidden = true
@@ -93,6 +96,12 @@ export async function startLive(canvas, ui, {signal, onSlow, frozen = false} = {
     if (!frozen) input = createInput({canvas, stage, board, robot, bays: layout.bays, list: ui.list, said: ui.said})
     onResize = () => { view.resize(); setSides(); if (!stage.running) { tick(0, stage.clock); stage.render() } }   // the stage has set the new size already
     addEventListener('resize', onResize); ui.seat.addEventListener('click', onSeat)
+    // A font that arrives after its limit, when the lettering is drawn already: the lettering is drawn again in it.
+    // A font that failed never gets here: the check stays false, and in WebKit the wait never ends.
+    if (!lettersThere()) Promise.all(fonts).then(() => {
+      if (gone || !lettersThere()) return
+      view.letterAgain(); if (!stage.running) { tick(0, stage.clock); stage.render() }
+    }, () => {})
     stage.size(); view.resize(); setSides()
     stage.advance(STILL_AT); live = true
     performance.mark('exchange:view')

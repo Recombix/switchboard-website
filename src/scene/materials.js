@@ -1,11 +1,12 @@
 // The material library. The model files name their materials; the page makes the real ones here, by the same names.
 import * as T from 'three'
 
-/** A texture drawn on a canvas. */
+/** A texture drawn on a canvas. `texture.userData.again()` draws it again, for lettering whose font arrives late. */
 export function drawn(w, h, draw, {srgb = false, repeat} = {}) {
   const c = document.createElement('canvas'); c.width = w; c.height = h
   draw(c.getContext('2d'), w, h)
   const t = new T.CanvasTexture(c)
+  t.userData.again = () => { draw(c.getContext('2d'), w, h); t.needsUpdate = true }
   if (srgb) t.colorSpace = T.SRGBColorSpace
   if (repeat) { t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(...repeat) }
   t.anisotropy = 8

@@ -19,8 +19,9 @@ test('the live scene starts, with no error or warning in the console', async ({p
   const first = await page.evaluate(plain => ({triangles: window.__exchange.stage.triangles, plugged: window.__exchange.plugged, gpu: (() => { const gl = window.__exchange.stage.renderer.getContext(), x = plain ? null : gl.getExtension('WEBGL_debug_renderer_info'); return plain ? gl.getParameter(gl.RENDERER) : x ? gl.getParameter(x.UNMASKED_RENDERER_WEBGL) : 'unknown' })()}), browserName === 'firefox')
   console.log('graphics:', first.gpu, '| triangles in a frame:', first.triangles)
   expect(first.triangles).toBeGreaterThan(100000)
-  await page.waitForTimeout(4000)
+  await page.waitForTimeout(5000)                                  // the stage judges the frame rate for the first time after 3.5 seconds
   expect(await page.evaluate(() => window.__exchange.plugged), 'the robot plugs cords in without the visitor').toBeGreaterThan(first.plugged)
+  expect(await page.evaluate(() => window.__exchange.stage.quality), 'the frame rate is high enough for full quality').toBe(0)
   await expect(page.locator('#pause')).toBeVisible()
   await expect(page.locator('#seat')).toBeVisible()
   expect(said).toEqual([])
@@ -277,6 +278,30 @@ test('the scene starts when the fonts do not arrive', async ({page}) => {
   await live(page)
   await expect(page.locator('#pause')).toBeVisible()
   expect(await page.evaluate(() => document.fonts.check('900 100px Overpass')), 'the test took the font away').toBe(false)
+  expect(await page.evaluate(() => window.__exchange.view.lettered), 'the lettering is drawn once, in the system font').toBe(1)
+})
+
+test('a font that arrives after the scene has started is drawn then', async ({page}) => {
+  let release
+  const held = new Promise(done => { release = done })
+  await page.route(/\.woff2?$/, async route => { await held; await route.continue() })
+  const said = []
+  page.on('console', m => { if (['error', 'warning'].includes(m.type()) && ours(m.text(), browserOf(page))) said.push(`${m.type()}: ${m.text()}`) })
+  // the frozen frame is the same picture each time, so a change in it is a change of the lettering; a font that is held also holds the page's load event
+  await page.goto('/?still=1', {waitUntil: 'domcontentloaded'})
+  await live(page)
+  const state = () => page.evaluate(() => ({there: document.fonts.check('900 100px Overpass') && document.fonts.check('800 40px Overpass'), lettered: window.__exchange.view.lettered}))
+  const headline = () => page.evaluate(() => window.__exchange.snapshot('image/png', 1, 720, 450))
+  expect(await state(), 'the scene started with no font, and drew its lettering once').toEqual({there: false, lettered: 1})
+  const before = await headline()
+  expect(await headline(), 'the frozen frame is the same picture each time').toBe(before)
+  release()
+  await page.waitForFunction(() => window.__exchange.view.lettered === 2, null, {timeout: 8000})
+  expect(await state()).toEqual({there: true, lettered: 2})
+  expect(await headline(), 'the lettering is drawn again in the font').not.toBe(before)
+  await page.waitForTimeout(500)
+  expect((await state()).lettered, 'and it is drawn again once').toBe(2)
+  expect(said).toEqual([])
 })
 
 test('a lamp heats when its line gets a cord, and cools more slowly when the cord leaves', async ({page}) => {

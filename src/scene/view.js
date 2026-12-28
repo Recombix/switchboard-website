@@ -69,6 +69,9 @@ export function createView({stage, parts, layout, board, robot, materials, cards
   const {scene, camera} = stage, R = layout.robot, RIG = layout.rig
   const part = name => { const p = parts.get(name); if (!p) throw new Error(`view: the part ${name} is missing`); return p }
   const shadowOf = name => meshesOf(part(name))[0].material.aoMap
+  // the textures with lettering of a fixed size: they are drawn again in place when the font arrives late
+  const letters = []; let lettered = 1
+  const letter = texture => { letters.push(texture); return texture }
 
   // ---------- the room and the cabinets ----------
   const sweep = part('Sweep'); sweep.traverse(o => { o.castShadow = false }); scene.add(sweep)
@@ -78,10 +81,10 @@ export function createView({stage, parts, layout, board, robot, materials, cards
     for (const [r, strip] of bay.strips.entries()) {
       const h = Math.round(2048 * strip.h / strip.w)
       const numbers = Array.from({length: bay.cols}, (_, c) => [String(r * bay.cols + c + 1).padStart(2, '0'), 1024 + (c - (bay.cols - 1) / 2) * bay.pitch * px, h / 2 + 2])
-      const card = new T.Mesh(new T.PlaneGeometry(strip.w, strip.h), new T.MeshPhysicalMaterial({map: printed(2048, h, `800 ${Math.round(h * .84)}px ${FONT}`, numbers), roughness: .8}))
+      const card = new T.Mesh(new T.PlaneGeometry(strip.w, strip.h), new T.MeshPhysicalMaterial({map: letter(printed(2048, h, `800 ${Math.round(h * .84)}px ${FONT}`, numbers)), roughness: .8}))
       card.position.set(...strip.p); card.receiveShadow = true; g.add(card)
     }
-    const title = new T.Mesh(new T.PlaneGeometry(bay.title.w, bay.title.h), new T.MeshPhysicalMaterial({map: printed(768, Math.round(768 * bay.title.h / bay.title.w), `800 46px ${FONT}`, [[bay.name, 384, 44]]), roughness: .8}))
+    const title = new T.Mesh(new T.PlaneGeometry(bay.title.w, bay.title.h), new T.MeshPhysicalMaterial({map: letter(printed(768, Math.round(768 * bay.title.h / bay.title.w), `800 46px ${FONT}`, [[bay.name, 384, 44]])), roughness: .8}))
     title.position.set(...bay.title.p); title.receiveShadow = true; g.add(title)
   }
   for (const p of layout.pillars) { const o = part('Pillar').clone(); o.position.set(...p); scene.add(o) }
@@ -152,7 +155,7 @@ export function createView({stage, parts, layout, board, robot, materials, cards
   body.add(head); seat.add(body); inner.add(seat)
   {
     const label = part('Label'), [mesh] = meshesOf(label)
-    const mask = lettering(512, 200, x => { x.font = `900 104px ${FONT}`; x.fillText('SB-01', 14, 108); x.font = `800 40px ${FONT}`; x.fillText('OPERATOR', 18, 174) })
+    const mask = letter(lettering(512, 200, x => { x.font = `900 104px ${FONT}`; x.fillText('SB-01', 14, 108); x.font = `800 40px ${FONT}`; x.fillText('OPERATOR', 18, 174) }))
     mask.flipY = false
     // The letters are blended onto the torso, as the headline is onto the wall. Letters cut out at a hard edge have steps,
     // and the samples of each pixel do not smooth a cut inside a surface.
@@ -209,6 +212,12 @@ export function createView({stage, parts, layout, board, robot, materials, cards
     wall.scale.set(place.width, place.height, 1); wall.position.set(...place.p)
   }
   resize()
+  /** Draws all the lettering again, when its font arrived after the scene had started. The headline's size comes from the font, so it is made again. */
+  function letterAgain() {
+    for (const texture of letters) texture.userData.again()
+    for (const {mask} of painted.values()) mask.dispose()
+    painted.clear(); resize(); lettered++
+  }
 
   // ---------- the cards that say what a plug means: an agent and its job, a project, a pull request ----------
   const shown = [null, null], screen = V()
@@ -246,5 +255,5 @@ export function createView({stage, parts, layout, board, robot, materials, cards
     lamps.update(dt, clock)
     drawCards(clock); frame++
   }
-  return {update, resize, lamps}
+  return {update, resize, lamps, letterAgain, /** How many times the lettering has been drawn. */ get lettered() { return lettered }}
 }
