@@ -43,6 +43,7 @@ async function goLive() {
   if (live || attempt) return
   const mine = attempt = new AbortController(), timer = setTimeout(() => mine.abort(new Error('it took too long to load')), LIMIT)
   canvas.hidden = false                                  // the scene needs the canvas's size; the still shows through until the first frame is ready
+  performance.mark('exchange:go')
   try {
     const {startLive} = await within(import('../scene/main.js'), mine.signal)
     const ui = {seat, cards: [...document.querySelectorAll('.card')], list: lines, said: $('said')}

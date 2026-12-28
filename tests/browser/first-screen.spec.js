@@ -24,6 +24,25 @@ test('the live scene starts, with no error or warning in the console', async ({p
   expect(said).toEqual([])
 })
 
+// A first visit has no saved shaders, so each program costs the visitor time. The library makes a different program for the
+// screen than for a picture that the effects read, and the scene is drawn into such a picture.
+test('each program of the scene is made once: none is made for the screen and then again for the effects', async ({page}) => {
+  await open(page)
+  await live(page)
+  await page.waitForTimeout(1000)
+  const programs = await page.evaluate(() => {
+    const renderer = window.__exchange.stage.renderer, gl = renderer.getContext()
+    return renderer.info.programs.map(p => {
+      const source = (gl.getAttachedShaders(p.program) ?? []).map(shader => gl.getShaderSource(shader)).join('\n')
+      return {name: p.name || p.type, lit: /#define STANDARD\b/.test(source), toned: /#define TONE_MAPPING\b/.test(source)}
+    })
+  })
+  console.log('programs:', programs.length, '| for the lit materials:', programs.filter(p => p.lit).length)
+  expect(programs.filter(p => p.lit).length, 'the scene has programs for its lit materials').toBeGreaterThan(10)
+  expect(programs.filter(p => p.lit && p.toned).map(p => p.name), 'a program with the screen\'s tone curve is never used: only the last effect draws to the screen').toEqual([])
+  expect(programs.length, 'all the programs of the scene and its effects').toBeLessThan(45)
+})
+
 /** Where a line is in the window. */
 const where = (page, id) => page.evaluate(id => {
   const x = window.__exchange, v = x.stage.camera.position.clone().set(...x.board.lines.get(id).p).project(x.stage.camera), r = document.getElementById('scene').getBoundingClientRect()

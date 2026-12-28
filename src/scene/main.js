@@ -48,6 +48,7 @@ export async function startLive(canvas, ui, {signal, onSlow, frozen = false} = {
   const font = face => document.fonts.load(face).catch(() => {})
   const [{parts, layout}] = await Promise.all([loadModels(materials, {signal}), font('900 100px Overpass'), font('800 40px Overpass')])
   signal?.throwIfAborted()
+  performance.mark('exchange:loaded')
 
   // the same start on every visit, and then chance
   const fixed = seeded(5); let live = false
@@ -63,6 +64,7 @@ export async function startLive(canvas, ui, {signal, onSlow, frozen = false} = {
   robot.on(event => { if (event.type === 'plugged') plugged++ })
 
   const stage = createStage(canvas, {onSlow, grain: !frozen})
+  performance.mark('exchange:stage')
   let seated = false
   const rig = createRig(stage.camera)
   let onResize = () => {}, input = null
@@ -89,11 +91,14 @@ export async function startLive(canvas, ui, {signal, onSlow, frozen = false} = {
     addEventListener('resize', onResize); ui.seat.addEventListener('click', onSeat)
     stage.size(); view.resize(); setSides()
     stage.advance(STILL_AT); live = true
+    performance.mark('exchange:view')
     // The programs are made off the main thread where the browser can. This wait never ends when the browser takes
     // the 3D context away in the middle of it, so it also ends with the signal.
-    await within(stage.renderer.compileAsync(stage.scene, stage.camera), signal)
+    await within(stage.compile(), signal)
     signal?.throwIfAborted()
+    performance.mark('exchange:compiled')
     stage.render()
+    performance.mark('exchange:frame')
     if (!frozen) stage.start()
     // for the tests and the stills script
     window.__exchange = {
