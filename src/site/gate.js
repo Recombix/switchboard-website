@@ -1,5 +1,5 @@
 // The page's entry script. It decides between the still and the live scene, and swaps them.
-import {canRunLive, within} from './gate-rules.js'
+import {canRunLive, why, within} from './gate-rules.js'
 
 const LIMIT = 10000                 // milliseconds that the live scene has to load; after that the still stays
 const FROZEN = new URLSearchParams(location.search).has('still')      // the stills script asks for the still's own frame, on any window
@@ -50,9 +50,8 @@ async function goLive() {
     live = await startLive(canvas, ui, {signal: mine.signal, frozen: FROZEN, onSlow: () => { offerPlay = false; toStill() }})
     if (pausedWhenLost) { live.pause(); show('paused') } else show(FROZEN ? 'frozen' : 'live')
   } catch (error) {
-    // a download that the signal stopped fails with the browser's own words in WebKit, so the signal's reason is asked first
-    const why = mine.signal.aborted ? mine.signal.reason : error
-    console.warn(`The live scene did not start: ${why?.message ?? why}`)
+    const cause = why(error, mine.signal)
+    console.warn(`The live scene did not start: ${cause?.message ?? cause}`)
     toStill()
   } finally { clearTimeout(timer); attempt = null; pausedWhenLost = false }
 }
